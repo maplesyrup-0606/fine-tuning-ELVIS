@@ -34,13 +34,22 @@ h1{font-size:24px;letter-spacing:-.01em;margin:0}
   border-radius:999px;padding:4px 11px 4px 8px;font:inherit;font-size:13px;cursor:pointer}
 .chip.off{opacity:.42}.chip[disabled]{cursor:default}
 .sw{width:11px;height:11px;border-radius:3px;flex:none}
-nav.tabs{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
-nav.tabs .wrap{display:flex;gap:4px;overflow-x:auto}
-nav.tabs button{border:0;background:none;color:var(--ink-2);font:inherit;font-weight:600;padding:12px 12px 10px;cursor:pointer;
-  border-bottom:2px solid transparent;white-space:nowrap}
-nav.tabs button.on{color:var(--ink);border-bottom-color:var(--accent)}
-main{padding:20px 0 60px}
-h2{font-size:18px;margin:26px 0 4px}h2:first-child{margin-top:4px}
+/* sidebar (benchmark picker + model chips) | page */
+.layout{display:grid;grid-template-columns:230px minmax(0,1fr);gap:26px;align-items:start}
+aside{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto;padding:2px 2px 20px}
+aside .grp{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:16px 10px 4px;font-weight:600}
+aside button.nav{display:block;width:100%;text-align:left;border:0;background:none;font:inherit;color:var(--ink-2);
+  padding:5px 10px;border-radius:7px;cursor:pointer}
+aside button.nav:hover{background:var(--surface-2)}
+aside button.nav.on{background:var(--surface);color:var(--ink);font-weight:650;box-shadow:inset 3px 0 0 var(--accent),var(--shadow)}
+aside .chips{display:flex;flex-direction:column;gap:5px;align-items:flex-start;padding:0 6px}
+main{padding:6px 0 60px;min-width:0}
+.pagehead{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap}
+details.fold{margin-top:12px}details.fold>summary{cursor:pointer;font-weight:600;color:var(--ink-2);padding:6px 0}
+td.flags{color:var(--ink);font-weight:700}
+@media (max-width:860px){.layout{grid-template-columns:1fr}aside{position:static;max-height:none}}
+h2{font-size:18px;margin:26px 0 4px}h2:first-child{margin-top:4px}.pagehead h2{margin:4px 0 2px}
+h3{font-size:14px;margin:18px 0 6px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.05em}
 .note{color:var(--muted);font-size:13px;margin:0 0 12px;max-width:820px}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
@@ -104,13 +113,11 @@ footer{color:var(--muted);font-size:12px;padding:24px 0}
 <header class="top"><div class="wrap">
   <div class="row" style="justify-content:space-between">
     <div><h1>Evaluation report</h1><div class="sub" id="sub"></div></div>
-    <div class="row"><span id="modes" class="seg"></span><span id="verify" class="badge"></span>
+    <div class="row"><span id="verify" class="badge"></span>
       <button class="chip" id="theme" title="Toggle light/dark">◐ theme</button></div>
   </div>
-  <div class="legend row" id="legend"></div>
 </div></header>
-<nav class="tabs"><div class="wrap" id="tabs"></div></nav>
-<main><div class="wrap" id="view"></div></main>
+<div class="wrap layout"><aside id="side"></aside><main id="view"></main></div>
 <footer><div class="wrap">Accuracy in %. Δ = model − base. Seed view: values are means over the seed runs (T0.7);
   base also shows its sd; σ = (model mean − base mean) / base sd, i.e. how many of base's seed-to-seed standard deviations
   the model is away; ● = at least 2σ. Single-run view: noise band = about 2 standard errors of a difference at that sample
@@ -131,7 +138,7 @@ state.cat = {};
 if (!(["max", "n", "base", "name"].includes(state.sort) || V3.some(m => state.sort === "m:" + m))) state.sort = "max";
 if (state.tab !== "overview" && state.tab !== "runs" && !D.datasets.some(d => d.name === state.tab)) state.tab = "overview";
 if ((state.mode === "seeds" && !D.seeds) || (state.mode === "alt" && !D.alt)) state.mode = "single";
-const ALT = () => state.mode === "alt";   // separate view of another run set (e.g. images capped at 224x224)
+const ALT = () => state.mode === "alt" && !FORCE_SINGLE;   // separate view of another run set (e.g. images capped at 224x224)
 const altOf = d => D.alt?.datasets.find(x => x.name === d.name);
 // Benchmarks without seed runs (ELVIS, SEED-Bench-2) are shown from their single run even in the seed view:
 // FORCE_SINGLE switches the comparison helpers to single-run semantics while such a benchmark is built.
@@ -148,7 +155,7 @@ function view(d, fn) {
 const DSETS = () => state.mode === "seeds" ? D.datasets.map(d => seedOf(d)).filter(Boolean)
   : ALT() ? D.datasets.map(d => altOf(d)).filter(Boolean) : D.datasets;
 const save = () => { try { localStorage.setItem("gbstate", JSON.stringify({tab: state.tab,
-  notable: state.notable, sort: state.sort, level: state.level, mode: state.mode})); } catch (e) {} };
+  notable: state.notable, sort: state.sort, level: state.level, mode: state.mode, chart: state.chart})); } catch (e) {} };
 
 // ---------- helpers ----------
 const SVG_TAGS = new Set(["svg", "g", "rect", "line", "circle", "text"]);
@@ -240,38 +247,47 @@ const vb = document.getElementById("verify");
 vb.className = "badge " + (allOk ? "ok" : "bad");
 vb.textContent = (allOk ? "✓ " : "✗ ") + `${nOk}/${D.verify.length} runs verified`;
 vb.style.cursor = "pointer"; vb.onclick = () => go("runs");
-function modes() {
-  const el = document.getElementById("modes");
-  if (!D.seeds && !D.alt) { el.style.display = "none"; return; }
+// View switch, shown on each page with only the views that page has (d0 = a benchmark, or null on the overview).
+function viewSeg(d0) {
   const items = [["single", `single run (${D.set})`]];
-  if (D.seeds) items.push(["seeds", `${D.seeds.label}: mean ± sd`]);
-  if (D.alt) items.push(["alt", `${D.alt.label} (${D.alt.set})`]);
-  el.replaceChildren(...items.map(([k, t]) =>
-    h("button", {class: state.mode === k ? "on" : "", title: k === "seeds" ? `${D.seeds.ok}/${D.seeds.total} seed runs verified` : "",
-      onclick: () => { state.mode = k; save(); modes(); legend(); render(); }}, t)));
+  if (D.seeds && (!d0 || seedOf(d0))) items.push(["seeds", `${D.seeds.label}: mean ± sd`]);
+  if (D.alt && (!d0 || altOf(d0))) items.push(["alt", `${D.alt.label}`]);
+  if (items.length < 2) return null;
+  const cur = items.some(([k]) => k === state.mode) ? state.mode : "single";
+  return h("span", {class: "seg"}, ...items.map(([k, t]) =>
+    h("button", {class: cur === k ? "on" : "", title: k === "seeds" ? `${D.seeds.ok}/${D.seeds.total} seed runs verified` : "",
+      onclick: () => { state.mode = k; save(); sidebar(); render(); }}, t)));
 }
 document.getElementById("theme").onclick = () => {
   const r = document.documentElement;
   const dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
   r.dataset.theme = dark ? "light" : "dark"; };
-function legend() {
-  document.getElementById("legend").replaceChildren(...(ALT() ? D.alt.models : D.models).map(m => h("button", {
-    class: "chip" + (hidden.has(m) ? " off" : ""), disabled: m === BASE, title: m === BASE ? "reference" : "show / hide",
-    onclick: () => { hidden.has(m) ? hidden.delete(m) : hidden.add(m); legend(); render(); }},
-    h("span", {class: "sw", style: `background:${COLOR[m]}`}), m === BASE ? `${m} (reference)` : m)));
+// ---------- sidebar: benchmarks grouped by role, then model show/hide ----------
+const GROUPS = [["Mined benchmarks", n => ["MMMU_DEV_VAL", "MMStar", "MMBench_DEV_EN_V11", "AI2D_TEST"].includes(n)],
+                ["Follow-up tests", n => ["MathVista_MINI", "MathVerse_MINI", "ChartQA_TEST"].includes(n)],
+                ["SEED-Bench-2", n => n.startsWith("SEEDBench2")]];
+const groupOf = d => d.elvis ? "ELVIS" : (GROUPS.find(([, t]) => t(d.name)) || ["Other"])[0];
+function sidebar() {
+  const nav = (k, t) => h("button", {class: "nav" + (state.tab === k ? " on" : ""), onclick: () => go(k)}, t);
+  const kids = [nav("overview", "Overview")];
+  ["ELVIS", ...GROUPS.map(g => g[0]), "Other"].forEach(g => {
+    const ds = D.datasets.filter(d => groupOf(d) === g);
+    if (ds.length) kids.push(h("div", {class: "grp"}, g), ...ds.map(d => nav(d.name, d.label)));
+  });
+  kids.push(h("div", {class: "grp"}, "Checks"), nav("runs", "Run verification"));
+  kids.push(h("div", {class: "grp"}, "Models (click to hide)"), h("div", {class: "chips"},
+    ...(ALT() ? D.alt.models : D.models).map(m => h("button", {
+      class: "chip" + (hidden.has(m) ? " off" : ""), disabled: m === BASE, title: m === BASE ? "reference" : "show / hide",
+      onclick: () => { hidden.has(m) ? hidden.delete(m) : hidden.add(m); sidebar(); render(); }},
+      h("span", {class: "sw", style: `background:${COLOR[m]}`}), m === BASE ? `${m} (reference)` : m))));
+  document.getElementById("side").replaceChildren(...kids);
 }
-
-// ---------- tabs ----------
-function tabs() {
-  const items = [["overview", "Overview"], ...D.datasets.map(d => [d.name, d.label]), ["runs", "Runs"]];
-  document.getElementById("tabs").replaceChildren(...items.map(([k, t]) =>
-    h("button", {class: state.tab === k ? "on" : "", onclick: () => go(k)}, t)));
-}
-function go(t) { state.tab = t; save(); tabs(); render(); scrollTo({top: 0}); }
+function go(t) { state.tab = t; save(); sidebar(); render(); scrollTo({top: 0}); }
 function render() {
   hideTip();
   const ds = D.datasets.find(d => d.name === state.tab);
-  FORCE_SINGLE = !!(ds && state.mode === "seeds" && !seedOf(ds));   // stays on while this tab is shown (tooltips)
+  // a view this benchmark doesn't have (seeds / alt) falls back to its single run; stays on while the page is shown
+  FORCE_SINGLE = !!(ds && ((state.mode === "seeds" && !seedOf(ds)) || (state.mode === "alt" && !altOf(ds))));
   const shownDs = ds && state.mode === "seeds" && seedOf(ds) ? seedOf(ds) : ds && ALT() ? (altOf(ds) || ds) : ds;
   document.getElementById("view").replaceChildren(...(state.tab === "runs" ? runs() : ds ? dataset(shownDs) : overview()));
 }
@@ -291,7 +307,7 @@ function overview() {
       ...shown().map(m => h("div", {class: "mrow"}, h("span", {class: "sw", style: `background:${COLOR[m]}`}),
         h("span", {}, m), h("span", {class: "acc"}, fmt(d.overall[m], 2)), h("span", {style: "text-align:right"}, cmpPill(cmp(o, m, d.n))))));
   })).filter(Boolean);
-  return [h("h2", {}, "Overview"),
+  return [h("div", {class: "pagehead"}, h("h2", {}, "Overview"), viewSeg(null)),
     ALT() ? h("p", {class: "note", style: "color:var(--ink)"}, `${D.alt.label} view (${D.alt.set}): the same single greedy run as the single-run view, except every image is capped at 224×224 pixels (≤ 49 visual tokens, the size of the ELVIS fine-tuning images). Only models with runs at this resolution are shown. ELVIS is unchanged (its images are 224×224 already). Compare with the single-run view to see the effect of resolution.`) : null,
     h("p", {class: "note"}, SEEDS()
       ? `Mean over the seed runs (T0.7 sampling); base also shows its sd. Each fine-tuned model is shown as its distance from base's mean in units of base's sd (σ): +2σ means its mean is two of base's seed-to-seed standard deviations above base. ● = at least ${Z_BIG}σ. Click a card for the per-category breakdown.`
@@ -334,19 +350,40 @@ function deltaChart() {
 }
 
 // ---------- one benchmark ----------
+// Overall result as a table: one row per model.
+function overallTable(d) {
+  const o = O(d), ms = shown(), single = !SEEDS() && !d.elvis, pairs = single && ms.some(m => cmp(o, m, d.n).pair);
+  const heads = SEEDS() ? ["model", "mean accuracy", "Δ vs base", "σ (base sd units)", "flags"]
+    : ["model", "accuracy", "Δ vs base", ...(pairs ? ["wins / losses", "McNemar p"] : []), "flags"];
+  const row = (m, cells) => h("tr", {style: "cursor:default"},
+    h("td", {}, h("span", {class: "thsw", style: `background:${COLOR[m]}`}), m === BASE ? `${m} (reference)` : m), ...cells);
+  const baseCells = [h("td", {}, fmt(d.overall[BASE], 2) + (SEEDS() ? ` ± ${fmt(d.sd?.[BASE], 2)}` : "")),
+    ...Array(heads.length - 2).fill(0).map(() => h("td", {}, "–"))];
+  const rows = ms.map(m => { const c = cmp(o, m, d.n);
+    const flags = [c.big ? "●" : "", c.sig ? "*" : "", c.two ? "!" : ""].filter(Boolean).join(" ");
+    return row(m, [h("td", {}, fmt(d.overall[m], 2)), h("td", {style: SEEDS() ? shade(c.z, 4) : shade(c.d, 5)}, sgn(c.d, 2)),
+      ...(SEEDS() ? [h("td", {}, zTxt(c))] : pairs ? [h("td", {}, c.pair ? `${c.pair[0]} / ${c.pair[1]}` : "–"),
+        h("td", {}, c.pair ? (c.pair[2] < .001 ? "<0.001" : c.pair[2].toFixed(3)) : "–")] : []),
+      h("td", {class: "flags", title: "● beyond the noise band · * McNemar p < .05 · ! at least 2 base seed sd"}, flags)]); });
+  return h("div", {class: "card panel scroll"}, h("table", {},
+    h("thead", {}, h("tr", {}, ...heads.map(t => h("th", {}, t)))), h("tbody", {}, row(BASE, baseCells), ...rows)),
+    h("p", {class: "note", style: "margin:8px 0 0"}, SEEDS()
+      ? `σ = (model mean − base mean) / base sd over the seed runs; ● = at least ${Z_BIG}σ.`
+      : d.elvis ? "Differences are descriptive (no question counts stored for ELVIS)."
+      : `wins / losses = questions only the model / only base got right (the rest are answered alike, so these decide Δ). `
+        + `* = McNemar p < .05 · ● = beyond the ±${fmt(noise(d.overall[BASE], d.n))} noise band`
+        + (d.ssd != null ? ` · ! = |Δ| ≥ 2 × base's seed sd (${fmt(d.ssd, 2)})` : "")));
+}
 function dataset(d) {
-  const b = d.overall[BASE], o = O(d);
-  const head = h("div", {class: "row", style: "justify-content:space-between;align-items:flex-end"},
+  const b = d.overall[BASE], o = O(d), d0 = D.datasets.find(x => x.name === d.name) || d;
+  const head = h("div", {class: "pagehead"},
     h("div", {}, h("h2", {}, d.label), h("div", {class: "sub"}, SEEDS()
-      ? `${d.n} questions · base mean ${fmt(b, 2)} ± ${fmt(d.sd?.[BASE], 2)} (sd over ${d.k?.[BASE]} seeds)`
-      : d.elvis ? `accuracy (%) per Gestalt principle · overall = mean over principles · base ${fmt(b, 2)} · epoch 3 checkpoints`
-      : `${d.n} questions · base ${fmt(b, 2)} · noise ±${fmt(noise(b, d.n))}`
-        + (d.ssd != null ? ` · base seed runs ${fmt(d.smean, 2)} ± ${fmt(d.ssd, 2)} (${d.sk} seeds)` : "")
-        + (FORCE_SINGLE ? " · single run only (no seed runs for this benchmark)" : "")
-        + (ALT() && !d.elvis ? ` · ${D.alt.label}` : "") + (ALT() && d.elvis ? " · same as the other views (ELVIS images are 224×224 already)" : ""))),
-    h("div", {class: "row"}, ...shown().map(m => h("span", {class: "badge", title: m},
-      h("span", {class: "sw", style: `background:${COLOR[m]}`}), m, cmpPill(cmp(o, m, d.n))))));
-  if (!d.levels.length) return [head, h("p", {class: "empty"}, "No per-category results for this benchmark.")];
+      ? `${d.n} questions · base mean ${fmt(b, 2)} ± ${fmt(d.sd?.[BASE], 2)} over ${d.k?.[BASE]} seeds`
+      : d.elvis ? `accuracy (%) per Gestalt principle · overall = mean over principles · epoch 3 checkpoints`
+      : `${d.n} questions · ${ALT() ? D.alt.label : `single greedy run (${D.set})`}`
+        + (d.ssd != null ? ` · base over ${d.sk} seed runs: ${fmt(d.smean, 2)} ± ${fmt(d.ssd, 2)}` : ""))),
+    viewSeg(d0));
+  if (!d.levels.length) return [head, h("h3", {}, "Overall"), overallTable(d), h("p", {class: "empty"}, "No per-category results for this benchmark.")];
   const lvName = d.levels.some(l => l.name === state.level[d.name]) ? state.level[d.name] : d.levels[0].name;
   const lv = d.levels.find(l => l.name === lvName);
   const sumN = lv.groups.reduce((s, g) => s + (g.n || 0), 0);
@@ -369,16 +406,22 @@ function dataset(d) {
             ["base", "by base accuracy"], ["name", "by name"]].map(([v, t]) => h("option", {value: v, selected: v === state.sort}, t)))),
     h("label", {class: "check"}, h("input", {type: "checkbox", checked: state.notable,
       onchange: e => { state.notable = e.target.checked; save(); render(); }}), "only categories with a ●"));
-  return [head, controls,
-    h("p", {class: "note"}, d.elvis ? "No question counts are stored for ELVIS, so no noise band or ● here: read the differences as descriptive."
-      : `${lv.groups.length} groups at the "${lvName}" level; n sums to ${sumN} of ${d.n}. Click a row to see example questions.`),
+  const chart = h("details", {class: "fold", open: state.chart,
+      ontoggle: e => { state.chart = e.target.open; save(); }},
+    h("summary", {}, "Chart: all models per category"),
     h("div", {class: "card panel"}, h("div", {class: "sub", style: "margin:0 0 6px"}, SEEDS()
-      ? `All fine-tuned models per category: dot position = (model mean − base mean) / base sd, number = model mean accuracy; base mean ± sd under each category. Shaded = ±1σ / ±2σ of base. Filled = at least ${Z_BIG}σ.`
-      : "All fine-tuned models per category: dot position = model − base (points), number = model accuracy; base under each category. Grey = that category's noise band. Filled = outside the band."),
+      ? `Dot position = (model mean − base mean) / base sd, number = model mean accuracy; base mean ± sd under each category. Shaded = ±1σ / ±2σ of base. Filled = at least ${Z_BIG}σ.`
+      : "Dot position = model − base (points), number = model accuracy; base under each category. Grey = that category's noise band. Filled = outside the band."),
       h("div", {class: "row", style: "gap:14px;margin-bottom:4px"}, ...ms.map(m => h("span", {class: "check"},
         h("span", {class: "thsw", style: `background:${COLOR[m]}`}), m))),
-      groups.length ? forest(groups, pick, sel) : h("p", {class: "empty"}, "No groups match.")),
+      groups.length ? forest(groups, pick, sel) : h("p", {class: "empty"}, "No groups match.")));
+  return [head, h("h3", {}, "Overall"), overallTable(d),
+    h("h3", {style: "margin-top:24px"}, "By category"), controls,
+    h("p", {class: "note"}, d.elvis ? "No question counts are stored for ELVIS, so no noise band or ● here: read the differences as descriptive."
+      : `${lv.groups.length} groups at the "${lvName}" level; n sums to ${sumN} of ${d.n}. Each cell: accuracy, then Δ vs base`
+        + (SEEDS() ? " in σ" : " · wins/losses") + ". Click a row for example questions."),
     h("div", {class: "card panel scroll"}, catTable(groups, pick, sel)),
+    chart,
     examples(d, lvName, sel)];
 }
 function forest(groups, pick, sel) {
@@ -478,7 +521,7 @@ function runs() {
         h("td", {}, h("span", {class: "pill " + (v.ok ? "ok" : "bad")}, v.ok ? "✓ OK" : "✗ check")))))))];
 }
 
-legend(); modes(); tabs(); render();
+sidebar(); render();
 </script>
 </body>
 </html>
