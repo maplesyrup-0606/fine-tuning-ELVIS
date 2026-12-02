@@ -30,7 +30,9 @@ Usage (on Fir, from fine-tuning-ELVIS):
   python scripts/general_bench.py --html results/report.html --seed-sets t07-cp-s{0..9} --single-datasets SEEDBench2 \
       --alt-set t0p-cp-r224          # + a separate "224x224 images" view
   python scripts/general_bench.py --html results/report.html --seed-sets t07-cp-s{0..9} \
-      --single-datasets SEEDBench2_Fix MathVista_MINI     # MathVista: greedy run only, by task / image context
+      --single-datasets SEEDBench2_Fix MathVista_MINI MathVerse_MINI ChartQA_TEST
+      # greedy run only; tables add w/l (wins/losses vs base, * = McNemar p<.05) and, where base has seed runs
+      # (e.g. MathVista t07-cp-s0..9), base's seed sd with ! at |delta| >= 2 sd
 """
 
 import argparse
@@ -48,11 +50,38 @@ from eval_progress import MODELS, SETS, dataset_size, keys_for
 DATASETS = ["MMMU_DEV_VAL", "MMStar", "MMBench_DEV_EN_V11", "AI2D_TEST"]
 LABELS = {"MMMU_DEV_VAL": "MMMU (val)", "MMStar": "MMStar", "MMBench_DEV_EN_V11": "MMBench v1.1 (dev, EN)",
           "AI2D_TEST": "AI2D (test)", "SEEDBench2": "SEED-Bench-2",
-          "SEEDBench2_Fix": "SEED-Bench-2 (fixed, all 24,371 questions)", "MathVista_MINI": "MathVista (testmini)"}
+          "SEEDBench2_Fix": "SEED-Bench-2 (fixed, all 24,371 questions)", "MathVista_MINI": "MathVista (testmini)",
+          "MathVerse_MINI": "MathVerse (testmini, all versions)", "ChartQA_TEST": "ChartQA (test)"}
 # Category columns in VLMEvalKit result files (each question has one value per column); SEED-Bench-2 also has subpart.
 LEVELS = ("category", "l2-category", "subpart")
 # MathVista: task (5), image context (16), general vs math-targeted VQA (its multi-label `skills` column is left out)
-LEVELS_BY = {"MathVista_MINI": ("task", "context", "category")}
+# MathVerse: problem version (text-heavy ... vision-only), subject, subfield; ChartQA: human vs machine-generated questions
+LEVELS_BY = {"MathVista_MINI": ("task", "context", "category"),
+             "MathVerse_MINI": ("problem_version", "subject", "subfield"), "ChartQA_TEST": ("split",)}
+# Free-answer sets whose per-question score VLMEvalKit stores itself: accuracy = mean of that score
+#   MathVerse  `score` in <key>_<ds>_<judge>_score.xlsx (GPT extract + GPT score; its csv has no Overall row)
+#   ChartQA    `eval_score` (relaxed accuracy) in <key>_<ds>_results.xlsx (its _acc.csv is already in %)
+VQA_SCORED = {"MathVerse_MINI": ("_*_score.xlsx", "score"), "ChartQA_TEST": ("_results.xlsx", "eval_score")}
+
+
+def mcnemar_p(wins, losses):
+    """Exact two-sided McNemar p-value: binomial test of wins vs losses with p = 0.5."""
+    import math
+    n = wins + losses
+    if n == 0:
+        return 1.0
+    return min(1.0, 2 * sum(math.comb(n, i) for i in range(min(wins, losses) + 1)) / 2 ** n)
+
+
+def paired(b, f, idx=None):
+    """[wins, losses, p] of model hits f vs base hits b on the same questions (idx: a subset)."""
+    if f is None:
+        return None
+    if idx is not None:
+        b, f = b.reindex(idx), f.reindex(idx)
+    b, f = b.fillna(0).astype(int), f.reindex(b.index).fillna(0).astype(int)
+    w, l = int(((f == 1) & (b == 0)).sum()), int(((f == 0) & (b == 1)).sum())
+    return [w, l, round(mcnemar_p(w, l), 4)]
 
 
 def mathvista(dataset):
@@ -98,15 +127,24 @@ def _num(v):
 def judged(key, dataset, results):
     """Judged rows of one run (prediction, hit, category columns, log, ...); MMMU validation split only."""
     # SEEDBench2 is a prefix of SEEDBench2_Fix: don't let the old name pick up the fixed run's files
-    pattern = f"*/{key}_{dataset}_*.xlsx" if mathvista(dataset) else f"*/{key}_{dataset}_*_result.xlsx"
+    pattern = (f"*/{key}_{dataset}_*.xlsx" if mathvista(dataset)
+               else f"*/{key}_{dataset}{VQA_SCORED[dataset][0]}" if dataset in VQA_SCORED
+               else f"*/{key}_{dataset}_*_result.xlsx")
+    # ..._MathVerse_MINI_Vision_Only_... etc. are other datasets sharing the MathVerse_MINI prefix
     f = newest([f for f in Path(results).glob(pattern)
-                if dataset.endswith("_Fix") or "_Fix_" not in f.name])
+                if (dataset.endswith("_Fix") or "_Fix_" not in f.name)
+                and not f.name[len(f"{key}_{dataset}_"):].startswith(("Vision", "Text"))])
     if f is None:
         return None, None
     d = pd.read_excel(f)
     if mathvista(dataset):
         from vlmeval.dataset.utils.mathvista import post_check  # the exact rule MathVista_acc scores with
         d["hit"] = [int(bool(post_check(r, prefetch=False))) for _, r in d.iterrows()]
+    elif dataset in VQA_SCORED:
+        d["hit"] = d[VQA_SCORED[dataset][1]].astype(float).round().astype(int)
+        if "metadata" in d:  # MathVerse: subject/subfield live in a dict string, parsed the way MathVerse_acc does
+            meta = pd.json_normalize([json.loads(str(m).replace("'", '"')) for m in d["metadata"]])
+            d = pd.concat([d.drop(columns="metadata").reset_index(drop=True), meta], axis=1)
     log = d["log"].astype(str) if "log" in d else pd.Series([], dtype=str)
     if "split" in d and (d["split"] == "validation").any():
         d = d[d["split"] == "validation"]
@@ -144,7 +182,19 @@ def check(key, dataset, results, total):
                 r["n"].update(counts.to_dict())
                 # same definition as VLMEvalKit's report_acc: mean hit per category value
                 r["cat"][col] = {str(c): 100 * float(v) for c, v in d.groupby(d[col].astype(str))["hit"].mean().items()}
-    if mathvista(dataset):
+        # per-question hits + category columns, for the paired test (not written to the report)
+        r["_d"] = d[["hit"] + [c for c in LEVELS_BY.get(dataset, LEVELS) if c in d]]
+    if dataset in VQA_SCORED:
+        if d is not None:
+            r["scored"] = True
+            r["acc"] = {"Overall": 100 * float(d["hit"].mean())}
+            acc_csv = newest(list(Path(results).glob(f"*/{key}_{dataset}_acc.csv")))
+            if acc_csv is not None:  # ChartQA: VLMEvalKit's own Overall (already in %) must agree
+                ref = float(pd.read_csv(acc_csv).iloc[0]["Overall"])
+                if abs(ref - r["acc"]["Overall"]) > 0.05:
+                    print(f"  !! {key} {dataset}: per-question {r['acc']['Overall']:.1f} != _acc.csv {ref:.1f}")
+        acc = None
+    elif mathvista(dataset):
         sc = newest(list(Path(results).glob(f"*/{key}_{dataset}_*_score.csv")))
         if sc is not None:
             r["scored"] = True
@@ -238,14 +288,32 @@ def samples(ds, runs, levels, k, only=None, seed=0):
     return out, counts
 
 
-def report_data(args, keys, checks, base, alt=False):
-    """alt=True: the --alt-set view (e.g. 224x224 images): benchmarks only, no ELVIS, no examples."""
+def report_data(args, keys, checks, base, alt=False, bseeds=None):
+    """alt=True: the --alt-set view (e.g. 224x224 images): benchmarks only, no ELVIS, no examples.
+    Every group also gets pair = {model: [wins, losses, McNemar p]} vs base on the same questions, and, for
+    benchmarks in bseeds ({dataset: [base seed-run checks]}), ssd/smean/sk = base sd/mean/count over those runs."""
+    import statistics
     datasets = [] if alt else elvis_data(args, list(keys))
     for ds in args.single_datasets + args.datasets:
         b = checks[ds, base]
         acc = {m: checks[ds, m]["acc"] or {} for m in keys}
         cat = {m: checks[ds, m]["cat"] for m in keys}
-        levels = [dict(name=lv, groups=[dict(cat=c, n=b["n"].get(c), acc={m: cat[m].get(lv, {}).get(c) for m in keys})
+        bd, seeds = b.get("_d"), (bseeds or {}).get(ds, [])
+
+        def extras(lv=None, c=None):
+            out = {}
+            if bd is not None:
+                idx = None if lv is None else bd.index[bd[lv].astype(str) == c]
+                out["pair"] = {m: paired(bd["hit"], checks[ds, m]["_d"]["hit"] if "_d" in checks[ds, m] else None, idx)
+                               for m in keys if m != base}
+            vals = [(r["acc"] or {}).get("Overall") if lv is None else r["cat"].get(lv, {}).get(c) for r in seeds]
+            vals = [v for v in vals if v is not None]
+            if len(vals) > 1:
+                out.update(ssd=statistics.stdev(vals), smean=statistics.fmean(vals), sk=len(vals))
+            return out
+
+        levels = [dict(name=lv, groups=[dict(cat=c, n=b["n"].get(c), acc={m: cat[m].get(lv, {}).get(c) for m in keys},
+                                             **extras(lv, c))
                                          for c in cats])
                   for lv, cats in b["levels"].items()]
         ex, dis = [], {}
@@ -257,7 +325,7 @@ def report_data(args, keys, checks, base, alt=False):
         datasets.append(dict(name=ds, label=LABELS.get(ds, ds), n=b["n"].get("Overall"),
                              overall={m: acc[m].get("Overall") for m in keys},
                              levels=[l for l in levels if l["groups"]], samples=ex, disagree=dis,
-                             single=ds in args.single_datasets))
+                             single=ds in args.single_datasets, **extras()))
     verify = [dict(ds=ds, model=m, answers=r["answers"], total=r["total"], scored=r["scored"],
                    unscored=r["unscored"], random=r["random"], judge=r["judge"], ok=r["ok"])
               for (ds, m), r in checks.items()]
@@ -398,7 +466,14 @@ def main():
     base = "base" if "base" in keys else args.models[0]
     if not any(checks[ds, base]["acc"] for ds in args.single_datasets + args.datasets):
         raise SystemExit("base has no scored runs - nothing to report")
-    data = report_data(args, keys, checks, base)
+    # --single-datasets have no seed view; if base has seed runs for them, show base's seed sd next to the paired test
+    bseeds = {}
+    for ds in args.single_datasets if args.seed_sets else []:
+        rs = [check(k, ds, args.results, None) for k in keys_for(args.seed_sets, [base])]
+        bseeds[ds] = [r for r in rs if r["acc"]]
+        if bseeds[ds]:
+            print(f"  {ds}: base seed runs {len(bseeds[ds])}/{len(args.seed_sets)}")
+    data = report_data(args, keys, checks, base, bseeds=bseeds)
     if args.alt_set:
         akeys = dict(zip(args.models, keys_for([args.alt_set], args.models)))
         achecks = {(ds, m): check(k, ds, args.results, total_of(ds))

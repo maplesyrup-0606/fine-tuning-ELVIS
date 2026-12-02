@@ -29,15 +29,12 @@ Usage (on Fir, from fine-tuning-ELVIS):
 
 import argparse
 import ast
-import json
-import math
 import statistics
-from pathlib import Path
 
 import pandas as pd
 
 from eval_progress import MODELS, SETS, keys_for
-from general_bench import judged, newest
+from general_bench import judged, mcnemar_p
 
 LEVELS = {"MathVista_MINI": ["Overall", "task", "context", "skills", "source"],
           "MathVerse_MINI": ["Overall", "problem_version", "subject", "subfield"],
@@ -48,38 +45,7 @@ SHORT = {"continuity-llm": "c-llm", "continuity-both": "c-both", "all-llm": "a-l
 
 def load(key, ds, results):
     """Per-question table (index -> hit 0/1 + category columns) of one run, or None if it is not there."""
-    if ds == "MathVista_MINI":
-        return judged(key, ds, results)[0]
-    if ds == "MathVerse_MINI":
-        # skip the MathVerse_MINI_<version> datasets (<key>_MathVerse_MINI_Vision_Only_..._score.xlsx)
-        f = newest([f for f in Path(results).glob(f"*/{key}_{ds}_*_score.xlsx")
-                    if not f.name[len(f"{key}_{ds}_"):].startswith(("Vision", "Text"))])
-        if f is None:
-            return None
-        d = pd.read_excel(f)
-        # metadata is a dict string with single quotes; parsed the way MathVerse_acc does
-        meta = pd.json_normalize([json.loads(str(m).replace("'", '"')) for m in d["metadata"]])
-        d = pd.concat([d.drop(columns="metadata"), meta], axis=1)
-        d["hit"] = d["score"].astype(float).round().astype(int)
-    elif ds == "ChartQA_TEST":
-        f = newest(list(Path(results).glob(f"*/{key}_{ds}_results.xlsx")))
-        if f is None:
-            return None
-        d = pd.read_excel(f)
-        d["hit"] = d["eval_score"].astype(float).round().astype(int)
-    else:
-        raise SystemExit(f"unsupported dataset {ds}")
-    d["index"] = d["index"].astype(str)
-    return d.set_index("index")
-
-
-def mcnemar_p(wins, losses):
-    """Exact two-sided McNemar p-value: binomial test of wins vs losses with p = 0.5."""
-    n = wins + losses
-    if n == 0:
-        return 1.0
-    k = min(wins, losses)
-    return min(1.0, 2 * sum(math.comb(n, i) for i in range(k + 1)) / 2 ** n)
+    return judged(key, ds, results)[0]   # general_bench reads all three datasets the same way the report does
 
 
 def groups(d, level):
