@@ -94,7 +94,9 @@ for D in $DATASET; do
     fi
     # VLMEvalKit exits 0 even when a dataset errors out (e.g. "Engine core initialization
     # failed"), so exit code alone is not "done": require each dataset's score file as well.
-    [ -n "$(find -L "$OUT_SRC" -name "*_${D}_*acc*" 2>/dev/null | head -1)" ] || MISSING="$MISSING $D"
+    # most datasets write *_acc.csv; MathVista (and other judged VQA sets) write *_score.csv instead
+    [ -n "$(find -L "$OUT_SRC" \( -name "*_${D}_*acc*" -o -name "*_${D}_*_score.csv" \) 2>/dev/null | head -1)" ] \
+        || MISSING="$MISSING $D"
 done
 
 # --- Chain to next iteration if not done ---
