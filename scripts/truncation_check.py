@@ -47,8 +47,8 @@ def main():
             if f is None:
                 line += f" {'-':>15s}"
                 continue
-            preds = pd.read_excel(f, usecols=["prediction"])["prediction"].astype(str)
-            n = [len(tok(p, add_special_tokens=False)["input_ids"]) for p in preds]
+            preds = [str(p) for p in pd.read_excel(f, usecols=["prediction"])["prediction"]]  # plain str for the tokenizer
+            n = [len(ids) for ids in tok(preds, add_special_tokens=False)["input_ids"]]
             cut = sum(x >= args.cap - 2 for x in n) / max(len(n), 1)
             line += f" {100 * cut:6.1f}% ({int(pd.Series(n).median()):3d})"
         print(line)
