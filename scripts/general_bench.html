@@ -264,7 +264,7 @@ document.getElementById("theme").onclick = () => {
   r.dataset.theme = dark ? "light" : "dark"; };
 // ---------- sidebar: benchmarks grouped by role, then model show/hide ----------
 const GROUPS = [["Mined benchmarks", n => ["MMMU_DEV_VAL", "MMStar", "MMBench_DEV_EN_V11", "AI2D_TEST"].includes(n)],
-                ["Follow-up tests", n => ["MathVista_MINI", "MathVerse_MINI", "ChartQA_TEST"].includes(n)],
+                ["Follow-up tests", n => ["MathVista_MINI", "MathVerse_MINI", "ChartQA_TEST", "VisuLogic", "LogicVista"].includes(n)],
                 ["SEED-Bench-2", n => n.startsWith("SEEDBench2")]];
 const groupOf = d => d.elvis ? "ELVIS" : (GROUPS.find(([, t]) => t(d.name)) || ["Other"])[0];
 function sidebar() {

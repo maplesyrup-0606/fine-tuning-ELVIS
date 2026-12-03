@@ -51,17 +51,23 @@ DATASETS = ["MMMU_DEV_VAL", "MMStar", "MMBench_DEV_EN_V11", "AI2D_TEST"]
 LABELS = {"MMMU_DEV_VAL": "MMMU (val)", "MMStar": "MMStar", "MMBench_DEV_EN_V11": "MMBench v1.1 (dev, EN)",
           "AI2D_TEST": "AI2D (test)", "SEEDBench2": "SEED-Bench-2",
           "SEEDBench2_Fix": "SEED-Bench-2 (fixed, all 24,371 questions)", "MathVista_MINI": "MathVista (testmini)",
-          "MathVerse_MINI": "MathVerse (testmini, all versions)", "ChartQA_TEST": "ChartQA (test)"}
+          "MathVerse_MINI": "MathVerse (testmini, all versions)", "ChartQA_TEST": "ChartQA (test)",
+          "VisuLogic": "VisuLogic", "LogicVista": "LogicVista"}
 # Category columns in VLMEvalKit result files (each question has one value per column); SEED-Bench-2 also has subpart.
 LEVELS = ("category", "l2-category", "subpart")
 # MathVista: task (5), image context (16), general vs math-targeted VQA (its multi-label `skills` column is left out)
 # MathVerse: problem version (text-heavy ... vision-only), subject, subfield; ChartQA: human vs machine-generated questions
 LEVELS_BY = {"MathVista_MINI": ("task", "context", "category"),
-             "MathVerse_MINI": ("problem_version", "subject", "subfield"), "ChartQA_TEST": ("split",)}
+             "MathVerse_MINI": ("problem_version", "subject", "subfield"), "ChartQA_TEST": ("split",),
+             "VisuLogic": ("category",), "LogicVista": ("skill", "category")}
 # Free-answer sets whose per-question score VLMEvalKit stores itself: accuracy = mean of that score
 #   MathVerse  `score` in <key>_<ds>_<judge>_score.xlsx (GPT extract + GPT score; its csv has no Overall row)
 #   ChartQA    `eval_score` (relaxed accuracy) in <key>_<ds>_results.xlsx (its _acc.csv is already in %)
-VQA_SCORED = {"MathVerse_MINI": ("_*_score.xlsx", "score"), "ChartQA_TEST": ("_results.xlsx", "eval_score")}
+#   LogicVista `hit` in <key>_<ds>_<judge>.xlsx (GPT judge)
+#   VisuLogic  no per-question file and no GPT judge: VisuLogic_acc applies a fixed rule (extract_answer: \boxed{X}
+#              or "the answer is X") to <key>_<ds>.xlsx, so we apply the same rule here (column `hit` added in judged())
+VQA_SCORED = {"MathVerse_MINI": ("_*_score.xlsx", "score"), "ChartQA_TEST": ("_results.xlsx", "eval_score"),
+              "LogicVista": ("_*.xlsx", "hit"), "VisuLogic": (".xlsx", "hit")}
 
 
 def mcnemar_p(wins, losses):
@@ -140,6 +146,11 @@ def judged(key, dataset, results):
     if mathvista(dataset):
         from vlmeval.dataset.utils.mathvista import post_check  # the exact rule MathVista_acc scores with
         d["hit"] = [int(bool(post_check(r, prefetch=False))) for _, r in d.iterrows()]
+    elif dataset == "VisuLogic":
+        from vlmeval.dataset.utils.visulogic import extract_answer  # the exact rule VisuLogic_acc scores with
+        ext = [extract_answer(p) for p in d["prediction"]]
+        d["hit"] = [int(e[0] == a) for e, a in zip(ext, d["answer"])]
+        d["read_by"] = [e[1] for e in ext]   # box / lang / error (no letter could be read)
     elif dataset in VQA_SCORED:
         d["hit"] = d[VQA_SCORED[dataset][1]].astype(float).round().astype(int)
         if "metadata" in d:  # MathVerse: subject/subfield live in a dict string, parsed the way MathVerse_acc does
@@ -173,6 +184,8 @@ def check(key, dataset, results, total):
         r["n"] = {"Overall": len(d)}
         if mathvista(dataset):  # rules read the answer = "Prefetch succeed"; anything else went to the GPT judge
             r["judge"] = 100 * float((d["log"].astype(str) != "Prefetch succeed").mean())
+        elif "read_by" in d:    # VisuLogic: share of answers where no letter could be read (scored wrong, format)
+            r["judge"] = 100 * float((d["read_by"] == "error").mean())
         elif "log" in d and "prediction" in d:
             r["judge"] = 100 * sum(needs_judge(l, p) for l, p in zip(d["log"], d["prediction"])) / max(len(d), 1)
         for col in LEVELS_BY.get(dataset, LEVELS):
