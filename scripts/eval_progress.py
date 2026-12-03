@@ -42,6 +42,8 @@ SETS = {"t0": ("-t0", ""), "t0p": ("-t0p", "-t0p"), "t07": ("", "-t07"),
         "t0p-cp": ("-t0p-cp", "-t0p-cp"), "t07-cp": ("-t07-cp", "-t07-cp"),
         # resolution test: t0p-cp with every image capped at 224x224 (ELVIS training size)
         "t0p-cp-r224": ("-t0p-cp-r224", "-t0p-cp-r224"),
+        # long answers: t0p-cp with a 16384-token cap, as the -t0p keys (reasoning-first prompts, e.g. VisuLogic)
+        "t0p-long": ("-t0p-long", "-t0p-long"),
         # seed runs: t07-cp with vLLM seed 0..9 (VLMEvalKit fork keys ...-t07-cp-s<seed>)
         **{f"t07-cp-s{i}": (f"-t07-cp-s{i}", f"-t07-cp-s{i}") for i in range(10)}}
 
