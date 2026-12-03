@@ -330,7 +330,8 @@ def report_data(args, keys, checks, base, alt=False, bseeds=None):
                                          for c in cats])
                   for lv, cats in b["levels"].items()]
         ex, dis = [], {}
-        if args.samples and not alt and ds not in args.single_datasets:
+        # examples for every benchmark whose tsv is small enough (samples() skips SEED-Bench-2's ~30 GB tsv itself)
+        if args.samples and not alt:
             order = [base] + [m for m in keys if m != base]  # samples() compares everything with the first model
             runs = {m: judged(keys[m], ds, args.results)[0] for m in order}
             ex, dis = samples(ds, runs, b["levels"], args.samples, args.sample_cats)
