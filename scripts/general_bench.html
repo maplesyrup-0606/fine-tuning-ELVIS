@@ -87,8 +87,9 @@ td:first-child{white-space:normal;min-width:180px}
 tbody tr{cursor:pointer}tbody tr:hover td{background:var(--surface-2)}
 tbody tr.sel td{box-shadow:inset 0 0 0 9999px rgba(var(--up),.08)}
 td small{display:block;font-size:11px;color:var(--muted)}td.big{font-weight:700}td.big small{color:var(--ink);font-weight:700}
-.gtable th,.gtable td{padding:6px 7px}.gtable td:first-child{min-width:150px}
+.gtable th,.gtable td{padding:6px 5px}.gtable td:first-child{min-width:150px}
 .gtable th{white-space:normal;vertical-align:bottom;font-size:11.5px}
+.gtable .basecol{background:var(--surface-2);border-right:2px solid var(--muted);font-weight:650;color:var(--ink)}
 .thsw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
 .ex-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
 .ex{padding:12px;display:flex;flex-direction:column;gap:8px}
@@ -291,7 +292,7 @@ function render() {
   // a view this benchmark doesn't have (seeds / alt) falls back to its single run; stays on while the page is shown
   FORCE_SINGLE = !!(ds && ((state.mode === "seeds" && !seedOf(ds)) || (state.mode === "alt" && !altOf(ds))));
   const shownDs = ds && state.mode === "seeds" && seedOf(ds) ? seedOf(ds) : ds && ALT() ? (altOf(ds) || ds) : ds;
-  document.getElementById("view").replaceChildren(...(state.tab === "runs" ? runs() : ds ? dataset(shownDs) : overview()));
+  document.getElementById("view").replaceChildren(...(state.tab === "runs" ? runs() : ds ? dataset(shownDs) : overview()).filter(x => x != null));
 }
 
 // ---------- overview ----------
@@ -327,7 +328,7 @@ function globalTable() {
   const ms_ = (a, sd) => sd != null ? `${fmt(a, 1)} ± ${fmt(sd, 1)}` : fmt(a, 1);
   const body = rows.map(r => h("tr", {onclick: () => go(r.d.name), title: `${r.d.label} · ${r.src} · click to open`},
     h("td", {}, h("div", {style: "font-weight:600"}, r.d.label), h("small", {}, `n = ${r.d.n ?? "?"}`)),
-    h("td", {}, ms_(r.b, r.seeds ? r.bsd : null)),
+    h("td", {class: "basecol"}, ms_(r.b, r.seeds ? r.bsd : null)),
     ...r.cells.map(c => h("td", {style: c.z != null ? shade(c.z, 4) : shade(c.d, 5),
         title: [`Δ ${sgn(c.d, 2)} vs base`, c.z != null ? `${sgn(c.z)} base sd` : null,
                 c.p ? `wins/losses ${c.p[0]}/${c.p[1]} · p ${c.p[2] < .001 ? "<0.001" : c.p[2].toFixed(3)}` : null]
@@ -336,10 +337,12 @@ function globalTable() {
   // summary over benchmarks: mean Δ (points)
   const col = j => rows.map(r => r.cells[j]).filter(c => c.d != null);
   const summary = [
-    h("tr", {style: "cursor:default"}, h("td", {style: "font-weight:600"}, "mean Δ vs base"), h("td", {}, "–"),
+    h("tr", {style: "cursor:default"}, h("td", {style: "font-weight:600"}, "mean Δ vs base"), h("td", {class: "basecol"}, "–"),
       ...ms.map((m, j) => { const cs = col(j), v = cs.length ? cs.reduce((s, c) => s + c.d, 0) / cs.length : null;
         return h("td", {style: shade(v, 3)}, sgn(v, 2)); }))];
-  return h("table", {class: "gtable"}, h("thead", {}, h("tr", {}, h("th", {}, "benchmark"), th(BASE), ...ms.map(th))),
+  return h("table", {class: "gtable"}, h("thead", {}, h("tr", {}, h("th", {}, "benchmark"),
+      h("th", {class: "basecol"}, h("span", {class: "thsw", style: `background:${COLOR[BASE]}`}), BASE, h("div", {style: "font-weight:400"}, "(reference)")),
+      ...ms.map(th))),
     h("tbody", {}, ...body, ...summary));
 }
 function overview() {
