@@ -87,6 +87,8 @@ td:first-child{white-space:normal;min-width:180px}
 tbody tr{cursor:pointer}tbody tr:hover td{background:var(--surface-2)}
 tbody tr.sel td{box-shadow:inset 0 0 0 9999px rgba(var(--up),.08)}
 td small{display:block;font-size:11px;color:var(--muted)}td.big{font-weight:700}td.big small{color:var(--ink);font-weight:700}
+.gtable th,.gtable td{padding:6px 7px}.gtable td:first-child{min-width:150px}
+.gtable th{white-space:normal;vertical-align:bottom;font-size:11.5px}
 .thsw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
 .ex-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
 .ex{padding:12px;display:flex;flex-direction:column;gap:8px}
@@ -293,6 +295,56 @@ function render() {
 }
 
 // ---------- overview ----------
+// All benchmarks x models (no ELVIS; VisuLogic left out until its long-answer rerun). Per benchmark, the best data there is:
+//   seed runs for every model  -> mean (sd) per model, Δ vs base mean, σ = Δ / base sd
+//   seed runs for base only    -> greedy run per model, Δ vs base greedy (same decoding), σ = Δ / base seed sd
+//   no seed runs               -> greedy run, Δ, wins/losses significance only
+// so it fills in by itself once every variant has seed runs.
+const GLOBAL_SKIP = ["VisuLogic"];
+function globalRows(ms) {
+  const rank = d => { const i = GROUPS.findIndex(([, t]) => t(d.name)); return i < 0 ? GROUPS.length : i; };
+  return D.datasets.filter(d => !d.elvis && !GLOBAL_SKIP.includes(d.name))
+    .map((d, i) => [d, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([d]) => d).map(d => {
+    const s = seedOf(d);
+    if (s && ms.every(m => (s.k?.[m] ?? 0) > 1)) {
+      const b = s.overall[BASE], bsd = s.sd?.[BASE];
+      return {d, src: `${s.k[BASE]} seeds · all models`, b, bsd, seeds: true,
+        cells: ms.map(m => { const a = s.overall[m], dl = a == null || b == null ? null : a - b;
+          return {a, sd: s.sd?.[m], d: dl, z: dl == null || !bsd ? null : dl / bsd}; })};
+    }
+    const b = d.overall[BASE], bsd = d.ssd;
+    return {d, src: bsd != null ? `base ${d.sk} seeds · models 1 greedy run` : "1 greedy run", b, bsd, smean: d.smean,
+      cells: ms.map(m => { const a = d.overall[m], dl = a == null || b == null ? null : a - b, p = d.pair?.[m];
+        return {a, d: dl, z: dl == null || !bsd ? null : dl / bsd, p}; })};
+  });
+}
+// notable: |σ| >= 2 where there is a σ, else McNemar p < .05
+const notable = c => c.z != null ? Math.abs(c.z) >= Z_BIG : !!c.p && c.p[2] < .05;
+function globalTable() {
+  const ms = V3.filter(m => !hidden.has(m)), rows = globalRows(ms);
+  const th = m => h("th", {}, h("span", {class: "thsw", style: `background:${COLOR[m]}`}), m);
+  const body = rows.map(r => h("tr", {onclick: () => go(r.d.name), title: "open " + r.d.label},
+    h("td", {}, h("div", {style: "font-weight:600"}, r.d.label), h("small", {}, `n = ${r.d.n ?? "?"} · ${r.src}`)),
+    h("td", {}, fmt(r.b, 1), h("small", {}, r.bsd == null ? "no seed sd"
+      : r.seeds ? `± ${fmt(r.bsd, 2)}` : `seeds ${fmt(r.smean, 1)} ± ${fmt(r.bsd, 2)}`)),
+    ...r.cells.map(c => h("td", {class: notable(c) ? "big" : null,
+        style: c.z != null ? shade(c.z, 4) : shade(c.d, 5),
+        title: [c.sd != null ? `sd ${fmt(c.sd, 2)}` : null, c.p ? `wins/losses ${c.p[0]}/${c.p[1]} · p ${c.p[2] < .001 ? "<0.001" : c.p[2].toFixed(3)}` : null]
+          .filter(Boolean).join(" · ") || null},
+      fmt(c.a, 1), h("small", {}, (notable(c) ? "● " : "") + sgn(c.d) + (c.p && c.p[2] < .05 ? " *" : "")),
+      c.z != null ? h("small", {}, `${sgn(c.z)}σ`) : null))));
+  // summary over benchmarks: mean Δ (points) and how many benchmarks are notably up / down
+  const col = j => rows.map(r => r.cells[j]).filter(c => c.d != null);
+  const summary = [
+    h("tr", {style: "cursor:default"}, h("td", {style: "font-weight:600"}, "mean Δ over benchmarks"), h("td", {}, "–"),
+      ...ms.map((m, j) => { const cs = col(j), v = cs.length ? cs.reduce((s, c) => s + c.d, 0) / cs.length : null;
+        return h("td", {style: shade(v, 3)}, sgn(v, 2)); })),
+    h("tr", {style: "cursor:default"}, h("td", {style: "font-weight:600"}, "benchmarks ● up / down"), h("td", {}, "–"),
+      ...ms.map((m, j) => { const cs = col(j).filter(notable);
+        return h("td", {}, `${cs.filter(c => c.d > 0).length} / ${cs.filter(c => c.d < 0).length}`); }))];
+  return h("table", {class: "gtable"}, h("thead", {}, h("tr", {}, h("th", {}, "benchmark"), th(BASE), ...ms.map(th))),
+    h("tbody", {}, ...body, ...summary));
+}
 function overview() {
   const cards = D.datasets.map(d0 => view(d0, d => {
     const b = d.overall[BASE], o = O(d), el = d0.elvis;
@@ -308,6 +360,12 @@ function overview() {
         h("span", {}, m), h("span", {class: "acc"}, fmt(d.overall[m], 2)), h("span", {style: "text-align:right"}, cmpPill(cmp(o, m, d.n))))));
   })).filter(Boolean);
   return [h("div", {class: "pagehead"}, h("h2", {}, "Overview"), viewSeg(null)),
+    h("h3", {}, "All benchmarks × models"),
+    h("p", {class: "note"}, `Each benchmark uses the best runs it has (second line under its name). Cell = accuracy, then Δ vs base and σ = Δ / base's seed sd. `
+      + `Where only base has seed runs, Δ compares greedy with greedy (same decoding) and base's seed sd sets the scale. ● = at least ${Z_BIG}σ (or McNemar p < .05 where there is no σ); * = McNemar p < .05. `
+      + `ELVIS is left out; VisuLogic is left out until its long-answer rerun. Raw accuracies are not comparable across rows; the Δ summary rows are a rough guide. Click a row for that benchmark.`),
+    h("div", {class: "card panel scroll"}, globalTable()),
+    h("h3", {style: "margin-top:24px"}, "Per benchmark"),
     ALT() ? h("p", {class: "note", style: "color:var(--ink)"}, `${D.alt.label} view (${D.alt.set}): the same single greedy run as the single-run view, except every image is capped at 224×224 pixels (≤ 49 visual tokens, the size of the ELVIS fine-tuning images). Only models with runs at this resolution are shown. ELVIS is unchanged (its images are 224×224 already). Compare with the single-run view to see the effect of resolution.`) : null,
     h("p", {class: "note"}, SEEDS()
       ? `Mean over the seed runs (T0.7 sampling); base also shows its sd. Each fine-tuned model is shown as its distance from base's mean in units of base's sd (σ): +2σ means its mean is two of base's seed-to-seed standard deviations above base. ● = at least ${Z_BIG}σ. Click a card for the per-category breakdown.`
