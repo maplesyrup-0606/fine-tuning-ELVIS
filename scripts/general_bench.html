@@ -323,26 +323,22 @@ const notable = c => c.z != null ? Math.abs(c.z) >= Z_BIG : !!c.p && c.p[2] < .0
 function globalTable() {
   const ms = V3.filter(m => !hidden.has(m)), rows = globalRows(ms);
   const th = m => h("th", {}, h("span", {class: "thsw", style: `background:${COLOR[m]}`}), m);
-  const body = rows.map(r => h("tr", {onclick: () => go(r.d.name), title: "open " + r.d.label},
-    h("td", {}, h("div", {style: "font-weight:600"}, r.d.label), h("small", {}, `n = ${r.d.n ?? "?"} · ${r.src}`)),
-    h("td", {}, fmt(r.b, 1), h("small", {}, r.bsd == null ? "no seed sd"
-      : r.seeds ? `± ${fmt(r.bsd, 2)}` : `seeds ${fmt(r.smean, 1)} ± ${fmt(r.bsd, 2)}`)),
-    ...r.cells.map(c => h("td", {class: notable(c) ? "big" : null,
-        style: c.z != null ? shade(c.z, 4) : shade(c.d, 5),
-        title: [c.z != null ? `Δ = ${sgn(c.z)}σ of base` : null,
+  // cell = accuracy (mean ± 1 sd when that model has seed runs); colour = direction vs base; details on hover
+  const ms_ = (a, sd) => sd != null ? `${fmt(a, 1)} ± ${fmt(sd, 1)}` : fmt(a, 1);
+  const body = rows.map(r => h("tr", {onclick: () => go(r.d.name), title: `${r.d.label} · ${r.src} · click to open`},
+    h("td", {}, h("div", {style: "font-weight:600"}, r.d.label), h("small", {}, `n = ${r.d.n ?? "?"}`)),
+    h("td", {}, ms_(r.b, r.seeds ? r.bsd : null)),
+    ...r.cells.map(c => h("td", {style: c.z != null ? shade(c.z, 4) : shade(c.d, 5),
+        title: [`Δ ${sgn(c.d, 2)} vs base`, c.z != null ? `${sgn(c.z)} base sd` : null,
                 c.p ? `wins/losses ${c.p[0]}/${c.p[1]} · p ${c.p[2] < .001 ? "<0.001" : c.p[2].toFixed(3)}` : null]
-          .filter(Boolean).join(" · ") || null},
-      fmt(c.a, 1), c.sd != null ? h("small", {}, `± ${fmt(c.sd, 2)}`) : null,
-      h("small", {}, (notable(c) ? "● " : "") + "Δ " + sgn(c.d) + (c.p && c.p[2] < .05 ? " *" : ""))))));
-  // summary over benchmarks: mean Δ (points) and how many benchmarks are notably up / down
+          .filter(Boolean).join(" · ")},
+      ms_(c.a, c.sd)))));
+  // summary over benchmarks: mean Δ (points)
   const col = j => rows.map(r => r.cells[j]).filter(c => c.d != null);
   const summary = [
-    h("tr", {style: "cursor:default"}, h("td", {style: "font-weight:600"}, "mean Δ over benchmarks"), h("td", {}, "–"),
+    h("tr", {style: "cursor:default"}, h("td", {style: "font-weight:600"}, "mean Δ vs base"), h("td", {}, "–"),
       ...ms.map((m, j) => { const cs = col(j), v = cs.length ? cs.reduce((s, c) => s + c.d, 0) / cs.length : null;
-        return h("td", {style: shade(v, 3)}, sgn(v, 2)); })),
-    h("tr", {style: "cursor:default"}, h("td", {style: "font-weight:600"}, "benchmarks ● up / down"), h("td", {}, "–"),
-      ...ms.map((m, j) => { const cs = col(j).filter(notable);
-        return h("td", {}, `${cs.filter(c => c.d > 0).length} / ${cs.filter(c => c.d < 0).length}`); }))];
+        return h("td", {style: shade(v, 3)}, sgn(v, 2)); }))];
   return h("table", {class: "gtable"}, h("thead", {}, h("tr", {}, h("th", {}, "benchmark"), th(BASE), ...ms.map(th))),
     h("tbody", {}, ...body, ...summary));
 }
@@ -362,9 +358,8 @@ function overview() {
   })).filter(Boolean);
   return [h("div", {class: "pagehead"}, h("h2", {}, "Overview"), viewSeg(null)),
     h("h3", {}, "All benchmarks × models"),
-    h("p", {class: "note"}, `Each benchmark uses the best runs it has (second line under its name). Cell = accuracy (mean ± 1 sd over seeds where every model has seed runs), then Δ vs base. `
-      + `Where only base has seed runs, Δ compares greedy with greedy (same decoding) and base's seed sd sets the scale. ● = |Δ| at least ${Z_BIG} × base's sd (or McNemar p < .05 where base has no seed sd; hover a cell for Δ in base sd units); * = McNemar p < .05. `
-      + `ELVIS is left out; VisuLogic is left out until its long-answer rerun. Raw accuracies are not comparable across rows; the Δ summary rows are a rough guide. Click a row for that benchmark.`),
+    h("p", {class: "note"}, `Accuracy, mean ± 1 sd over seed runs (a single run where seeds are missing). Blue = above base, red = below, darker = further. `
+      + `Hover a cell for Δ and its significance; click a row for that benchmark. ELVIS and VisuLogic are left out.`),
     h("div", {class: "card panel scroll"}, globalTable()),
     h("h3", {style: "margin-top:24px"}, "Per benchmark"),
     ALT() ? h("p", {class: "note", style: "color:var(--ink)"}, `${D.alt.label} view (${D.alt.set}): the same single greedy run as the single-run view, except every image is capped at 224×224 pixels (≤ 49 visual tokens, the size of the ELVIS fine-tuning images). Only models with runs at this resolution are shown. ELVIS is unchanged (its images are 224×224 already). Compare with the single-run view to see the effect of resolution.`) : null,
