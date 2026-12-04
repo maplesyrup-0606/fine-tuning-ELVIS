@@ -40,7 +40,8 @@ LEVELS = {"MathVista_MINI": ["Overall", "task", "context", "skills", "source"],
           "MathVerse_MINI": ["Overall", "problem_version", "subject", "subfield"],
           "ChartQA_TEST": ["Overall", "split"]}
 SHORT = {"continuity-llm": "c-llm", "continuity-both": "c-both", "all-llm": "a-llm", "all-both": "a-both",
-         "continuity-vit": "c-vit", "continuity-vit-both": "c-vit-b", "all-vit": "a-vit", "all-vit-both": "a-vit-b"}
+         "continuity-vit": "c-vit", "continuity-vit-both": "c-vit-b", "all-vit": "a-vit", "all-vit-both": "a-vit-b",
+         "proximity-llm": "p-llm", "similarity-llm": "s-llm", "closure-llm": "cl-llm", "symmetry-llm": "sy-llm"}
 
 
 def load(key, ds, results):

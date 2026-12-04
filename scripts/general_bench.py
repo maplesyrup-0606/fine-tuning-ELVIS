@@ -471,6 +471,14 @@ def main():
             print(f"{ds:20s} {m:16s} {r['answers']:>6d}/{total or '?':<6} {'yes' if r['scored'] else 'no':6s} "
                   f"{'-' if r['unscored'] is None else r['unscored']:>8} {'-' if r['random'] is None else r['random']:>6}"
                   f"  {'OK' if r['ok'] else '!! check'}")
+    # models with no answers on any benchmark yet (e.g. newly trained ones) are left out of the report
+    datasets_all = args.single_datasets + args.datasets
+    empty = [m for m in keys if m != "base" and not any(checks[ds, m]["answers"] for ds in datasets_all)]
+    if empty:
+        print(f"\n[skip] no runs yet: {', '.join(empty)}")
+        keys = {m: k for m, k in keys.items() if m not in empty}
+        checks = {k: r for k, r in checks.items() if k[1] not in empty}
+        args.models = [m for m in args.models if m not in empty]
     bad = [k for k, r in checks.items() if not r["ok"]]
     print(f"\n{len(checks) - len(bad)}/{len(checks)} runs OK"
           + (f"; not OK: {', '.join(f'{d}/{m}' for d, m in bad)}" if bad else ""))

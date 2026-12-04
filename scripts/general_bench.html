@@ -132,7 +132,8 @@ footer{color:var(--muted);font-size:12px;padding:24px 0}
 <div id="tip"></div><div id="lb"><img alt="enlarged question image"></div>
 <script>
 const D = /*__DATA__*/null;
-const PALETTE = ["#2f6db5", "#e07b39", "#2a9d8f", "#a05cc0", "#c2455d", "#7a8b2e", "#8c564b", "#17becf"];
+const PALETTE = ["#2f6db5", "#e07b39", "#2a9d8f", "#a05cc0", "#c2455d", "#7a8b2e", "#8c564b", "#17becf",
+                 "#d4a017", "#5b5fc7", "#3f8f3f", "#c76ba8"];   // 9-12: single-principle llm runs
 const BASE = D.base, V3 = D.models.filter(m => m !== BASE);
 const COLOR = {[BASE]: "#8b8f97"}; V3.forEach((m, i) => COLOR[m] = PALETTE[i % PALETTE.length]);
 const hidden = new Set();
@@ -308,11 +309,13 @@ function globalRows(ms) {
   return D.datasets.filter(d => !d.elvis && !GLOBAL_SKIP.includes(d.name))
     .map((d, i) => [d, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([d]) => d).map(d => {
     const s = seedOf(d);
-    if (s && ms.every(m => (s.k?.[m] ?? 0) > 1)) {
+    if (s && (s.k?.[BASE] ?? 0) > 1) {
+      // seed means where a model has seed runs; a model without them (e.g. just trained) shows its single run, no ±
       const b = s.overall[BASE], bsd = s.sd?.[BASE];
-      return {d, src: `${s.k[BASE]} seeds · all models`, b, bsd, seeds: true,
-        cells: ms.map(m => { const a = s.overall[m], dl = a == null || b == null ? null : a - b;
-          return {a, sd: s.sd?.[m], d: dl, z: dl == null || !bsd ? null : dl / bsd}; })};
+      return {d, src: `${s.k[BASE]} seeds`, b, bsd, seeds: true,
+        cells: ms.map(m => { const seeded = (s.k?.[m] ?? 0) > 1, a = seeded ? s.overall[m] : d.overall[m];
+          const dl = a == null || b == null ? null : a - b;
+          return {a, sd: seeded ? s.sd?.[m] : null, d: dl, z: dl == null || !bsd ? null : dl / bsd}; })};
     }
     const b = d.overall[BASE], bsd = d.ssd;
     return {d, src: bsd != null ? `base ${d.sk} seeds · models 1 greedy run` : "1 greedy run", b, bsd, smean: d.smean,
