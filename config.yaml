@@ -137,6 +137,20 @@ v3:
     all:
       dataset_path: data/v3/ft_train_all.jsonl              # 29,784 rows
       val_dataset_path: data/v3/ft_val_all.jsonl#5000       # ms-swift samples 5,000 (seeded)
+    # Single-principle runs: same scheme as continuity (6 per side per pattern, 3 epochs).
+    # Rows = usable patterns x 12, so steps differ per principle (symmetry has few generatable patterns).
+    proximity:
+      dataset_path: data/v3/ft_train_proximity.jsonl        # ~7,056 rows (588 patterns)
+      val_dataset_path: data/v3/ft_val_proximity.jsonl
+    similarity:
+      dataset_path: data/v3/ft_train_similarity.jsonl       # ~8,640 rows (720 patterns)
+      val_dataset_path: data/v3/ft_val_similarity.jsonl
+    closure:
+      dataset_path: data/v3/ft_train_closure.jsonl          # ~6,912 rows (576 of 596 patterns)
+      val_dataset_path: data/v3/ft_val_closure.jsonl
+    symmetry:
+      dataset_path: data/v3/ft_train_symmetry.jsonl         # ~1,992 rows (166 of 216 patterns)
+      val_dataset_path: data/v3/ft_val_symmetry.jsonl
 
 wandb:
   project: Qwen3-VL-4B-fine-tuning-continuity
