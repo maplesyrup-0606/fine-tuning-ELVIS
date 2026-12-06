@@ -348,8 +348,11 @@ def report_data(args, keys, checks, base, alt=False, bseeds=None):
 
 def elvis_data(args, models):
     """ELVIS per-principle accuracy (%) per model, one pseudo-benchmark per mode, from eval_elvis.py's
-    <root>/<model>/<version>/checkpoint-<step>/summary.json (latest step per model = epoch 3) and
-    <root>/base/<timestamp>/summary.json (newest). Overall = unweighted mean over the principles present."""
+    <root>/<model>/<version>/checkpoint-<step>/summary.json and <root>/base/<timestamp>/summary.json (newest).
+    summary_clean.json (rescore_without_leaks.py: overlapping test images removed) is used where it exists.
+    One level per epoch ("epoch 3" first = default; overall is epoch 3). All v3 runs train 3 epochs, so
+    epoch = round(3 * step / last step of that run); base appears at every epoch.
+    Overall = unweighted mean over the principles present."""
     import re
     out = []
     for mode, root, base_root in [("rubric", args.elvis_rubric, args.elvis_rubric),
@@ -358,24 +361,39 @@ def elvis_data(args, models):
             if root:
                 print(f"  [skip] ELVIS {mode}: no folder {root}")
             continue
-        found = {}
-        for f in Path(root).glob("*/*/*/summary.json"):
+
+        def load(f):
+            clean = f.with_name("summary_clean.json")
+            return json.load(open(clean if clean.exists() else f)).get("principles", {})
+
+        steps = {}   # model -> {step: summary file} (later version folder wins for the same step)
+        for f in sorted(Path(root).glob("*/*/*/summary.json")):
             model = f.relative_to(root).parts[0]
             m = re.search(r"checkpoint-(\d+)", f.parent.name)
-            if model in models and model != "base" and m and int(m.group(1)) > found.get(model, (-1,))[0]:
-                found[model] = (int(m.group(1)), f)
+            if model in models and model != "base" and m:
+                steps.setdefault(model, {})[int(m.group(1))] = f
+        by_epoch = {}  # epoch -> {model: principles}
+        for model, st in steps.items():
+            last = max(st)
+            for s, f in st.items():
+                by_epoch.setdefault(round(3 * s / last), {})[model] = load(f)
         bases = sorted(Path(base_root).glob("base/*/summary.json")) if base_root and Path(base_root).is_dir() else []
-        if bases:
-            found["base"] = (0, bases[-1])
-        acc = {m: json.load(open(f)).get("principles", {}) for m, (_, f) in found.items()}
-        groups = [dict(cat=p, n=None, acc={m: acc.get(m, {}).get(p, {}).get("accuracy") for m in models})
-                  for p in PRINCIPLES if any(acc.get(m, {}).get(p) for m in models)]
+        for e in by_epoch:
+            if bases:
+                by_epoch[e]["base"] = load(bases[-1])
+
+        def groups_of(acc):
+            return [dict(cat=p, n=None, acc={m: acc.get(m, {}).get(p, {}).get("accuracy") for m in models})
+                    for p in PRINCIPLES if any(acc.get(m, {}).get(p) for m in models)]
+        levels = [dict(name=f"epoch {e}", groups=g) for e in sorted(by_epoch, reverse=True)
+                  if (g := groups_of(by_epoch[e]))]
+        groups = levels[0]["groups"] if levels else []
         overall = {m: (sum(v) / len(v) if (v := [g["acc"][m] for g in groups if g["acc"][m] is not None]) else None)
                    for m in models}
-        print(f"  ELVIS {mode}: {len(found)} models ({', '.join(f'{m}@{s}' if s else m for m, (s, _) in found.items())})")
+        print(f"  ELVIS {mode}: {len(steps)} models + {'base' if bases else 'no base'}; "
+              + ", ".join(f"{m}@{sorted(st)}" for m, st in steps.items()))
         out.append(dict(name=f"ELVIS-{mode.replace(' ', '-')}", label=f"ELVIS ({mode})", n=None, overall=overall,
-                        levels=[dict(name="principle", groups=groups)] if groups else [], samples=[], disagree={},
-                        single=True, elvis=True))
+                        levels=levels, samples=[], disagree={}, single=True, elvis=True))
     return out
 
 
@@ -471,15 +489,20 @@ def main():
             print(f"{ds:20s} {m:16s} {r['answers']:>6d}/{total or '?':<6} {'yes' if r['scored'] else 'no':6s} "
                   f"{'-' if r['unscored'] is None else r['unscored']:>8} {'-' if r['random'] is None else r['random']:>6}"
                   f"  {'OK' if r['ok'] else '!! check'}")
-    # models with no answers on any benchmark yet (e.g. newly trained ones) are left out of the report
+    # models with no answers on any benchmark yet (e.g. newly trained ones) are left out of the report,
+    # unless they have ELVIS results: then they stay (ELVIS tabs only; benchmark cells stay empty)
     datasets_all = args.single_datasets + args.datasets
     empty = [m for m in keys if m != "base" and not any(checks[ds, m]["answers"] for ds in datasets_all)]
+    elvis_only = [m for m in empty if any(r and (Path(r) / m).is_dir() for r in (args.elvis_rubric, args.elvis_own))]
+    empty = [m for m in empty if m not in elvis_only]
+    if elvis_only:
+        print(f"\n[elvis only] no benchmark runs yet, shown on the ELVIS tabs: {', '.join(elvis_only)}")
     if empty:
         print(f"\n[skip] no runs yet: {', '.join(empty)}")
         keys = {m: k for m, k in keys.items() if m not in empty}
         checks = {k: r for k, r in checks.items() if k[1] not in empty}
         args.models = [m for m in args.models if m not in empty]
-    bad = [k for k, r in checks.items() if not r["ok"]]
+    bad = [k for k, r in checks.items() if not r["ok"] and k[1] not in elvis_only]
     print(f"\n{len(checks) - len(bad)}/{len(checks)} runs OK"
           + (f"; not OK: {', '.join(f'{d}/{m}' for d, m in bad)}" if bad else ""))
     if not args.html:

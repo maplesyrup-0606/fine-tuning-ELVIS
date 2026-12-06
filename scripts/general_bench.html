@@ -326,7 +326,9 @@ function globalRows(ms) {
 // notable: |σ| >= 2 where there is a σ, else McNemar p < .05
 const notable = c => c.z != null ? Math.abs(c.z) >= Z_BIG : !!c.p && c.p[2] < .05;
 function globalTable() {
-  const ms = V3.filter(m => !hidden.has(m)), rows = globalRows(ms);
+  // models with no benchmark runs yet (ELVIS-only, e.g. just trained) would be an empty column: leave them out
+  const hasRuns = m => D.datasets.some(d => !d.elvis && d.overall[m] != null);
+  const ms = V3.filter(m => !hidden.has(m) && hasRuns(m)), rows = globalRows(ms);
   const th = m => h("th", {}, h("span", {class: "thsw", style: `background:${COLOR[m]}`}), m);
   // cell = accuracy (mean ± 1 sd when that model has seed runs); colour = direction vs base; details on hover
   const ms_ = (a, sd) => sd != null ? `${fmt(a, 1)} ± ${fmt(sd, 1)}` : fmt(a, 1);
@@ -440,7 +442,7 @@ function dataset(d) {
   const head = h("div", {class: "pagehead"},
     h("div", {}, h("h2", {}, d.label), h("div", {class: "sub"}, SEEDS()
       ? `${d.n} questions · base mean ${fmt(b, 2)} ± ${fmt(d.sd?.[BASE], 2)} over ${d.k?.[BASE]} seeds`
-      : d.elvis ? `accuracy (%) per Gestalt principle · overall = mean over principles · epoch 3 checkpoints`
+      : d.elvis ? `accuracy (%) per Gestalt principle · pick the epoch below (base is the same at every epoch) · overall = mean over principles at epoch 3 · overlapping test images removed where rescored`
       : `${d.n} questions · ${ALT() ? D.alt.label : `single greedy run (${D.set})`}`
         + (d.ssd != null ? ` · base over ${d.sk} seed runs: ${fmt(d.smean, 2)} ± ${fmt(d.ssd, 2)}` : ""))),
     viewSeg(d0));
