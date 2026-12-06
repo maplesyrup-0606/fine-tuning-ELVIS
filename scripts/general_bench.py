@@ -117,6 +117,50 @@ def needs_judge(log, pred):
 TEMPLATE = Path(__file__).with_name("general_bench.html")
 
 
+def files_in(results, pattern):
+    """Path(results).glob('*/<name pattern>'), from a listing of results/*/ made once per run (globbing the big
+    results folder again for every model x dataset took ~85 s)."""
+    import fnmatch
+    sub, _, name = pattern.partition("/")
+    assert sub == "*" and "/" not in name, pattern
+    return [p for n, p in _listing(str(results)) if fnmatch.fnmatchcase(n, name)]
+
+
+_LISTINGS = {}
+
+
+def _listing(results):
+    if results not in _LISTINGS:
+        _LISTINGS[results] = [(e.name, Path(d.path, e.name)) for d in os.scandir(results) if d.is_dir()
+                              for e in os.scandir(d.path) if e.is_file()]
+    return _LISTINGS[results]
+
+
+# Parsed results files are cached here (pickle), keyed on path + size + mtime: a rebuild only parses files that
+# are new or changed. Bump CACHE_VERSION when judged()/check() parsing changes; delete the folder to clear it.
+CACHE_DIR = Path(os.environ.get("REPORT_CACHE", "results/.report_cache"))
+CACHE_VERSION = 1
+
+
+def cached(f, tag, make):
+    import hashlib
+    import pickle
+    st = Path(f).stat()
+    h = hashlib.sha1(f"{CACHE_VERSION}|{Path(f).resolve()}|{st.st_size}|{st.st_mtime_ns}|{tag}".encode()).hexdigest()
+    p = CACHE_DIR / f"{h}.pkl"
+    if p.exists():
+        try:
+            return pickle.load(open(p, "rb"))
+        except Exception:
+            pass   # unreadable (e.g. interrupted write): rebuild it
+    value = make()
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(f".{os.getpid()}.tmp")
+    pickle.dump(value, open(tmp, "wb"))
+    tmp.replace(p)
+    return value
+
+
 def newest(files):
     files = [f for f in files if "_old" not in f.stem]
     return max(files, key=lambda f: f.stat().st_mtime) if files else None
@@ -137,11 +181,15 @@ def judged(key, dataset, results):
                else f"*/{key}_{dataset}{VQA_SCORED[dataset][0]}" if dataset in VQA_SCORED
                else f"*/{key}_{dataset}_*_result.xlsx")
     # ..._MathVerse_MINI_Vision_Only_... etc. are other datasets sharing the MathVerse_MINI prefix
-    f = newest([f for f in Path(results).glob(pattern)
+    f = newest([f for f in files_in(results, pattern)
                 if (dataset.endswith("_Fix") or "_Fix_" not in f.name)
                 and not f.name[len(f"{key}_{dataset}_"):].startswith(("Vision", "Text"))])
     if f is None:
         return None, None
+    return cached(f, f"judged|{dataset}", lambda: _judge_file(f, dataset))
+
+
+def _judge_file(f, dataset):
     d = pd.read_excel(f)
     if mathvista(dataset):
         from vlmeval.dataset.utils.mathvista import post_check  # the exact rule MathVista_acc scores with
@@ -172,9 +220,9 @@ def check(key, dataset, results, total):
     """Completeness + judge stats + accuracies for one run."""
     r = dict(answers=0, total=total, scored=False, unscored=None, random=None, judge=None, acc=None, n={},
              levels={}, cat={})
-    ans = newest(list(Path(results).glob(f"*/{key}_{dataset}.xlsx")))
+    ans = newest(files_in(results, f"*/{key}_{dataset}.xlsx"))
     if ans is not None:
-        r["answers"] = len(pd.read_excel(ans, usecols=["index"]))
+        r["answers"] = cached(ans, "answers", lambda: len(pd.read_excel(ans, usecols=["index"])))
     d, log = judged(key, dataset, results)
     if d is not None:
         # MathVista: the judge gave up on an answer (counted wrong) = "All 5 retries failed"
@@ -201,14 +249,14 @@ def check(key, dataset, results, total):
         if d is not None:
             r["scored"] = True
             r["acc"] = {"Overall": 100 * float(d["hit"].mean())}
-            acc_csv = newest(list(Path(results).glob(f"*/{key}_{dataset}_acc.csv")))
+            acc_csv = newest(files_in(results, f"*/{key}_{dataset}_acc.csv"))
             if acc_csv is not None:  # ChartQA: VLMEvalKit's own Overall (already in %) must agree
                 ref = float(pd.read_csv(acc_csv).iloc[0]["Overall"])
                 if abs(ref - r["acc"]["Overall"]) > 0.05:
                     print(f"  !! {key} {dataset}: per-question {r['acc']['Overall']:.1f} != _acc.csv {ref:.1f}")
         acc = None
     elif mathvista(dataset):
-        sc = newest(list(Path(results).glob(f"*/{key}_{dataset}_*_score.csv")))
+        sc = newest(files_in(results, f"*/{key}_{dataset}_*_score.csv"))
         if sc is not None:
             r["scored"] = True
             a = pd.read_csv(sc)
@@ -218,7 +266,7 @@ def check(key, dataset, results, total):
                       f"{r['acc']['Overall']:.1f}")
         acc = None
     else:
-        acc = newest(list(Path(results).glob(f"*/{key}_{dataset}_acc.csv")))
+        acc = newest(files_in(results, f"*/{key}_{dataset}_acc.csv"))
     if acc is not None:
         r["scored"] = True
         a = pd.read_csv(acc)
