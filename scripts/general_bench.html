@@ -327,7 +327,7 @@ function globalRows(ms) {
 const notable = c => c.z != null ? Math.abs(c.z) >= Z_BIG : !!c.p && c.p[2] < .05;
 function globalTable() {
   // models with no benchmark runs yet (ELVIS-only, e.g. just trained) would be an empty column: leave them out
-  const hasRuns = m => D.datasets.some(d => !d.elvis && d.overall[m] != null);
+  const hasRuns = m => D.datasets.some(d => !d.elvis && (d.overall[m] != null || seedOf(d)?.overall[m] != null));
   const ms = V3.filter(m => !hidden.has(m) && hasRuns(m)), rows = globalRows(ms);
   const th = m => h("th", {}, h("span", {class: "thsw", style: `background:${COLOR[m]}`}), m);
   // cell = accuracy (mean ± 1 sd when that model has seed runs); colour = direction vs base; details on hover
@@ -345,7 +345,9 @@ function globalTable() {
   const summary = [
     h("tr", {style: "cursor:default"}, h("td", {style: "font-weight:600"}, "mean Δ vs base"), h("td", {class: "basecol"}, "–"),
       ...ms.map((m, j) => { const cs = col(j), v = cs.length ? cs.reduce((s, c) => s + c.d, 0) / cs.length : null;
-        return h("td", {style: shade(v, 3)}, sgn(v, 2)); }))];
+        // a model measured on fewer benchmarks says so: its mean is over a different set
+        return h("td", {style: shade(v, 3)}, sgn(v, 2),
+          cs.length < rows.length ? h("div", {}, h("small", {}, `${cs.length} of ${rows.length}`)) : null); }))];
   return h("table", {class: "gtable"}, h("thead", {}, h("tr", {}, h("th", {}, "benchmark"),
       h("th", {class: "basecol"}, h("span", {class: "thsw", style: `background:${COLOR[BASE]}`}), BASE, h("div", {style: "font-weight:400"}, "(reference)")),
       ...ms.map(th))),

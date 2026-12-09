@@ -537,10 +537,15 @@ def main():
             print(f"{ds:20s} {m:16s} {r['answers']:>6d}/{total or '?':<6} {'yes' if r['scored'] else 'no':6s} "
                   f"{'-' if r['unscored'] is None else r['unscored']:>8} {'-' if r['random'] is None else r['random']:>6}"
                   f"  {'OK' if r['ok'] else '!! check'}")
-    # models with no answers on any benchmark yet (e.g. newly trained ones) are left out of the report,
-    # unless they have ELVIS results: then they stay (ELVIS tabs only; benchmark cells stay empty)
+    # models with no --set (greedy) answers are left out of the report, unless they have seed runs (shown from
+    # those) or ELVIS results (shown on the ELVIS tabs only)
     datasets_all = args.single_datasets + args.datasets
     empty = [m for m in keys if m != "base" and not any(checks[ds, m]["answers"] for ds in datasets_all)]
+    seeded = [m for m in empty if any(files_in(args.results, f"*/{k}_{ds}.xlsx")
+                                      for k in keys_for(args.seed_sets or [], [m]) for ds in args.datasets)]
+    empty = [m for m in empty if m not in seeded]
+    if seeded:
+        print(f"\n[seed runs only] no {args.set} runs, shown from their seed runs: {', '.join(seeded)}")
     elvis_only = [m for m in empty if any(r and (Path(r) / m).is_dir() for r in (args.elvis_rubric, args.elvis_own))]
     empty = [m for m in empty if m not in elvis_only]
     if elvis_only:
@@ -550,8 +555,9 @@ def main():
         keys = {m: k for m, k in keys.items() if m not in empty}
         checks = {k: r for k, r in checks.items() if k[1] not in empty}
         args.models = [m for m in args.models if m not in empty]
-    bad = [k for k, r in checks.items() if not r["ok"] and k[1] not in elvis_only]
-    print(f"\n{len(checks) - len(bad)}/{len(checks)} runs OK"
+    bad = [k for k, r in checks.items() if not r["ok"] and k[1] not in elvis_only + seeded]
+    n_exp = sum(k[1] not in elvis_only + seeded for k in checks)
+    print(f"\n{n_exp - len(bad)}/{n_exp} runs OK"
           + (f"; not OK: {', '.join(f'{d}/{m}' for d, m in bad)}" if bad else ""))
     if not args.html:
         return
