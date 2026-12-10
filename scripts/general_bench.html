@@ -60,7 +60,7 @@ h3{font-size:14px;margin:18px 0 6px;color:var(--ink-2);text-transform:uppercase;
 .kpi .cap{color:var(--muted);font-size:12px;margin-bottom:8px}
 .mrow{display:grid;grid-template-columns:12px 1fr auto 76px;gap:8px;align-items:center;padding:3px 0;font-size:13px}
 .mrow .acc{font-variant-numeric:tabular-nums;color:var(--ink-2)}
-.mrow>span:nth-child(2){white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.mrow .acc{white-space:nowrap;font-size:12.5px}
+.mrow>span:nth-child(2){min-width:0;font-size:12px;line-height:1.25}.mrow .acc{white-space:nowrap;font-size:12.5px}
 .pill{display:inline-block;border-radius:6px;padding:0 6px;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
 .pill.up{background:rgba(var(--up),.14);color:rgb(var(--up))}.pill.down{background:rgba(var(--down),.14);color:rgb(var(--down))}
 .pill.flat{background:var(--surface-2);color:var(--muted)}
@@ -88,8 +88,12 @@ td:first-child{white-space:normal;min-width:180px}
 tbody tr{cursor:pointer}tbody tr:hover td{background:var(--surface-2)}
 tbody tr.sel td{box-shadow:inset 0 0 0 9999px rgba(var(--up),.08)}
 td small{display:block;font-size:11px;color:var(--muted)}td.big{font-weight:700}td.big small{color:var(--ink);font-weight:700}
-.gtable th,.gtable td{padding:7px 10px}.gtable td:first-child{min-width:150px}
-.gtable th{white-space:normal;vertical-align:bottom;font-size:11.5px}
+.gtable{font-size:12.5px;width:auto}.gtable th,.gtable td{padding:4px 7px}.gtable td:first-child{min-width:120px}
+.gtable th{white-space:normal;vertical-align:bottom;font-size:11px;line-height:1.25}
+.gtable td:not(:first-child){text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.gtable .sd{display:block;font-size:10.5px;color:var(--muted);line-height:1.1}
+.gtable .gstart{border-left:2px solid var(--line)}
+.gtable thead tr:last-child th,.gtable tbody td:not(:first-child){width:60px;min-width:60px;max-width:60px}.gtable .ghead{text-align:left;font-size:11.5px;color:var(--ink)}
 .gtable .basecol{background:var(--surface-2);border-right:2px solid var(--muted);font-weight:650;color:var(--ink)}
 .thsw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
 .ex-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
@@ -136,6 +140,13 @@ const PALETTE = ["#2f6db5", "#e07b39", "#2a9d8f", "#a05cc0", "#c2455d", "#7a8b2e
                  "#d4a017", "#5b5fc7", "#3f8f3f", "#c76ba8", "#9c7a3c", "#4f7f9e"];   // 9-14: single-principle runs
 const BASE = D.base, V3 = D.models.filter(m => m !== BASE);
 const COLOR = {[BASE]: "#8b8f97"}; V3.forEach((m, i) => COLOR[m] = PALETTE[i % PALETTE.length]);
+// readable model names: <principle trained on>-<fine-tuned parts> (config.yaml variants)
+const PRINCIPLE_NAMES = {all: "All principles", continuity: "Continuity", proximity: "Proximity", closure: "Closure",
+                         similarity: "Similarity", symmetry: "Symmetry"};
+const PART_NAMES = {llm: "LLM", both: "LLM + projector", vit: "ViT", "vit-both": "ViT + projector + LLM"};
+const splitM = m => { const i = m.indexOf("-"); return i < 0 ? [m, ""] : [m.slice(0, i), m.slice(i + 1)]; };
+const nice = m => m === BASE ? "Base (not fine-tuned)"
+  : (([p, k]) => `${PRINCIPLE_NAMES[p] ?? p} · ${PART_NAMES[k] ?? k}`)(splitM(m));
 const hidden = new Set();
 const state = {tab: "overview", notable: false, sort: "max", level: {}, cat: {}, mode: "single"};
 try { Object.assign(state, JSON.parse(localStorage.getItem("gbstate") || "{}")); } catch (e) {}
@@ -282,9 +293,9 @@ function sidebar() {
   kids.push(h("div", {class: "grp"}, "Checks"), nav("runs", "Run verification"));
   kids.push(h("div", {class: "grp"}, "Models (click to hide)"), h("div", {class: "chips"},
     ...(ALT() ? D.alt.models : D.models).map(m => h("button", {
-      class: "chip" + (hidden.has(m) ? " off" : ""), disabled: m === BASE, title: m === BASE ? "reference" : "show / hide",
+      class: "chip" + (hidden.has(m) ? " off" : ""), disabled: m === BASE, title: m === BASE ? "reference" : `${m} · show / hide`,
       onclick: () => { hidden.has(m) ? hidden.delete(m) : hidden.add(m); sidebar(); render(); }},
-      h("span", {class: "sw", style: `background:${COLOR[m]}`}), m === BASE ? `${m} (reference)` : m))));
+      h("span", {class: "sw", style: `background:${COLOR[m]}`}), nice(m)))));
   document.getElementById("side").replaceChildren(...kids);
 }
 function go(t) { state.tab = t; save(); sidebar(); render(); scrollTo({top: 0}); }
@@ -329,29 +340,41 @@ const notable = c => c.z != null ? Math.abs(c.z) >= Z_BIG : !!c.p && c.p[2] < .0
 function globalTable() {
   // models with no benchmark runs yet (ELVIS-only, e.g. just trained) would be an empty column: leave them out
   const hasRuns = m => D.datasets.some(d => !d.elvis && (d.overall[m] != null || seedOf(d)?.overall[m] != null));
-  const ms = V3.filter(m => !hidden.has(m) && hasRuns(m)), rows = globalRows(ms);
-  const th = m => h("th", {}, h("span", {class: "thsw", style: `background:${COLOR[m]}`}), m);
-  // cell = accuracy (mean ± 1 sd when that model has seed runs); colour = direction vs base; details on hover
-  const ms_ = (a, sd) => sd != null ? `${fmt(a, 1)} ± ${fmt(sd, 1)}` : fmt(a, 1);
+  // columns grouped by the principle trained on, then by the fine-tuned parts
+  const pOrd = Object.keys(PRINCIPLE_NAMES), kOrd = Object.keys(PART_NAMES);
+  const rank = (o, x) => { const i = o.indexOf(x); return i < 0 ? o.length : i; };
+  const ms = V3.filter(m => !hidden.has(m) && hasRuns(m)).sort((x, y) => { const [px, kx] = splitM(x), [py, ky] = splitM(y);
+    return rank(pOrd, px) - rank(pOrd, py) || rank(kOrd, kx) - rank(kOrd, ky); });
+  const rows = globalRows(ms);
+  const groups = [];
+  ms.forEach(m => { const p = splitM(m)[0]; if (groups.at(-1)?.p === p) groups.at(-1).n++; else groups.push({p, n: 1}); });
+  const first = new Set(groups.reduce((acc, g, i) => [...acc, i ? acc.at(-1) + groups[i - 1].n : 0], []).map(i => ms[i]));
+  const gs = m => first.has(m) ? "gstart" : null;
+  // cell = accuracy, ± 1 sd underneath when that model has seed runs; colour = direction vs base; details on hover
+  const val = (a, sd) => [fmt(a, 1), sd != null ? h("small", {class: "sd"}, `±${fmt(sd, 1)}`) : null];
   const body = rows.map(r => h("tr", {onclick: () => go(r.d.name), title: `${r.d.label} · ${r.src} · click to open`},
     h("td", {}, h("div", {style: "font-weight:600"}, r.d.label), h("small", {}, `n = ${r.d.n ?? "?"}`)),
-    h("td", {class: "basecol"}, ms_(r.b, r.seeds ? r.bsd : null)),
-    ...r.cells.map(c => h("td", {style: c.z != null ? shade(c.z, 4) : shade(c.d, 5),
-        title: [`Δ ${sgn(c.d, 2)} vs base`, c.z != null ? `${sgn(c.z)} base sd` : null,
+    h("td", {class: "basecol"}, ...val(r.b, r.seeds ? r.bsd : null)),
+    ...r.cells.map((c, j) => h("td", {class: gs(ms[j]), style: c.z != null ? shade(c.z, 4) : shade(c.d, 5),
+        title: [nice(ms[j]), `Δ ${sgn(c.d, 2)} vs base`, c.z != null ? `${sgn(c.z)} base sd` : null,
                 c.p ? `wins/losses ${c.p[0]}/${c.p[1]} · p ${c.p[2] < .001 ? "<0.001" : c.p[2].toFixed(3)}` : null]
           .filter(Boolean).join(" · ")},
-      ms_(c.a, c.sd)))));
+      ...val(c.a, c.sd)))));
   // summary over benchmarks: mean Δ (points)
   const col = j => rows.map(r => r.cells[j]).filter(c => c.d != null);
   const summary = [
     h("tr", {style: "cursor:default"}, h("td", {style: "font-weight:600"}, "mean Δ vs base"), h("td", {class: "basecol"}, "–"),
       ...ms.map((m, j) => { const cs = col(j), v = cs.length ? cs.reduce((s, c) => s + c.d, 0) / cs.length : null;
         // a model measured on fewer benchmarks says so: its mean is over a different set
-        return h("td", {style: shade(v, 3)}, sgn(v, 2),
-          cs.length < rows.length ? h("div", {}, h("small", {}, `${cs.length} of ${rows.length}`)) : null); }))];
-  return h("table", {class: "gtable"}, h("thead", {}, h("tr", {}, h("th", {}, "benchmark"),
-      h("th", {class: "basecol"}, h("span", {class: "thsw", style: `background:${COLOR[BASE]}`}), BASE, h("div", {style: "font-weight:400"}, "(reference)")),
-      ...ms.map(th))),
+        return h("td", {class: gs(m), style: shade(v, 3)}, sgn(v, 2),
+          cs.length < rows.length ? h("small", {class: "sd"}, `${cs.length} of ${rows.length}`) : null); }))];
+  return h("table", {class: "gtable"}, h("thead", {},
+      h("tr", {}, h("th", {rowspan: 2}, "benchmark"),
+        h("th", {class: "basecol", rowspan: 2}, h("span", {class: "thsw", style: `background:${COLOR[BASE]}`}), "Base",
+          h("div", {style: "font-weight:400"}, "not fine-tuned")),
+        ...groups.map(g => h("th", {class: "gstart ghead", colspan: g.n}, `Trained on: ${PRINCIPLE_NAMES[g.p] ?? g.p}`))),
+      h("tr", {}, ...ms.map(m => h("th", {class: gs(m), title: nice(m)},
+        h("span", {class: "thsw", style: `background:${COLOR[m]}`}), PART_NAMES[splitM(m)[1]] ?? splitM(m)[1])))),
     h("tbody", {}, ...body, ...summary));
 }
 function overview() {
@@ -366,7 +389,7 @@ function overview() {
         : (el ? "base · mean over principles" : `base accuracy · noise ±${fmt(noise(b, d.n))}`)
           + (FORCE_SINGLE ? " · single run (no seeds)" : "")),
       ...shown().map(m => h("div", {class: "mrow"}, h("span", {class: "sw", style: `background:${COLOR[m]}`}),
-        h("span", {}, m), h("span", {class: "acc"}, fmt(d.overall[m], 2)), h("span", {style: "text-align:right"}, cmpPill(cmp(o, m, d.n))))));
+        h("span", {title: m}, nice(m)), h("span", {class: "acc"}, fmt(d.overall[m], 2)), h("span", {style: "text-align:right"}, cmpPill(cmp(o, m, d.n))))));
   })).filter(Boolean);
   return [h("div", {class: "pagehead"}, h("h2", {}, "Overview"), viewSeg(null)),
     h("h3", {}, "All benchmarks × models"),
