@@ -309,11 +309,12 @@ function globalRows(ms) {
   return D.datasets.filter(d => !d.elvis && !GLOBAL_SKIP.includes(d.name))
     .map((d, i) => [d, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([d]) => d).map(d => {
     const s = seedOf(d);
-    if (s && (s.k?.[BASE] ?? 0) > 1) {
-      // seed means where a model has seed runs; a model without them (e.g. just trained) shows its single run, no ±
+    if (s && (s.k?.[BASE] ?? 0) >= 1) {
+      // seed means where a model has seed runs (one seed so far: that run, no ±); a model without any shows its
+      // --set run instead
       const b = s.overall[BASE], bsd = s.sd?.[BASE];
-      return {d, src: `${s.k[BASE]} seeds`, b, bsd, seeds: true,
-        cells: ms.map(m => { const seeded = (s.k?.[m] ?? 0) > 1, a = seeded ? s.overall[m] : d.overall[m];
+      return {d, src: `${s.k[BASE]} seed${s.k[BASE] > 1 ? "s" : ""}`, b, bsd, seeds: true,
+        cells: ms.map(m => { const seeded = (s.k?.[m] ?? 0) >= 1, a = seeded ? s.overall[m] : d.overall[m];
           const dl = a == null || b == null ? null : a - b;
           return {a, sd: seeded ? s.sd?.[m] : null, d: dl, z: dl == null || !bsd ? null : dl / bsd}; })};
     }

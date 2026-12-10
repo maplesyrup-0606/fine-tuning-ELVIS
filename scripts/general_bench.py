@@ -468,7 +468,7 @@ def seed_data(args, base):
         vals = [v for v in vals if v is not None]
         if not vals:
             return None, None, 0
-        return statistics.fmean(vals), statistics.stdev(vals) if len(vals) > 1 else 0.0, len(vals)
+        return statistics.fmean(vals), statistics.stdev(vals) if len(vals) > 1 else None, len(vals)   # one run: no sd
 
     out = []
     for ds in args.datasets:
