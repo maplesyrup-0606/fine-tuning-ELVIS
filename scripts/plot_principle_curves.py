@@ -30,12 +30,13 @@ from aggregate_results import PRINCIPLES, load_config_baseline, parse_summary
 # Categorical slots of the dataviz reference palette (validated: CVD-safe on the light
 # surface; low-contrast slots need non-color relief -> markers + legend + table).
 VARIANT_ORDER = ["llm", "projector", "both", "continuity-llm", "continuity-both", "all-llm", "all-both",
-                 "continuity-vit", "continuity-vit-both", "all-vit", "all-vit-both"]
-V3_RUNS = ("continuity", "all")   # v3 labels are <run>-<variant>; variants may contain '-' (vit-both)
-COLORS = {"llm": "#2a78d6", "projector": "#eb6834", "both": "#1baf7a",
-          "continuity-llm": "#2a78d6", "continuity-both": "#eb6834",
-          "all-llm": "#1baf7a", "all-both": "#eda100",
-          "continuity-vit": "#a05cc0", "continuity-vit-both": "#c2455d", "all-vit": "#7a8b2e", "all-vit-both": "#17becf"}
+                 "continuity-vit", "continuity-vit-both", "all-vit", "all-vit-both",
+                 "proximity-llm", "proximity-both", "closure-llm", "closure-both"]
+V3_RUNS = ("continuity", "all", "proximity", "closure")   # v3 labels are <run>-<variant>; variants may contain '-' (vit-both)
+# Colors go by position among the plotted variants (fixed order above), so a --runs subset gets slots 1..n.
+PALETTE = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#a05cc0", "#c2455d", "#7a8b2e", "#17becf",
+           "#8c564b", "#e377c2", "#4d4d4d", "#bcbd22", "#9edae5"]
+COLORS = {}
 SURFACE, INK, INK_2, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#e4e3df"
 SUMMARY = "summary.json"     # --summary summary_clean.json: overlap-free re-scoring (rescore_without_leaks.py)
 
@@ -105,6 +106,8 @@ def main():
                         help="folder with the base run for --root, if not under it "
                              "(standard v3 evaluation: results/eval_v2_on_test_v3)")
     parser.add_argument("--metric", choices=["accuracy", "f1"], default="accuracy")
+    parser.add_argument("--runs", nargs="+", default=None,
+                        help="only these training runs, e.g. --runs proximity closure (v3 labels <run>-<variant>)")
     parser.add_argument("--out", default=None, help="default: <root>/curves_by_principle.png")
     args = parser.parse_args()
 
@@ -120,6 +123,10 @@ def main():
         load(croot, args.metric, args.config, fill_base_continuity=True)
     variants = sorted(set(main_vars) | set(cmp_vars),
                       key=lambda v: VARIANT_ORDER.index(v) if v in VARIANT_ORDER else 99)
+    if args.runs:
+        keep = lambda v: split_label(v)[0] in args.runs
+        variants, main_vars, cmp_vars = ([v for v in vs if keep(v)] for vs in (variants, main_vars, cmp_vars))
+    COLORS.update({v: PALETTE[i % len(PALETTE)] for i, v in enumerate(variants)})
 
     plt.rcParams.update({"font.size": 10, "axes.edgecolor": GRID, "axes.labelcolor": INK_2,
                          "xtick.color": INK_2, "ytick.color": INK_2, "text.color": INK})
@@ -151,6 +158,7 @@ def main():
     fig.suptitle(title, color=INK, fontsize=13)
     fig.tight_layout(rect=(0, 0.04, 1, 0.95))
     suffix = "" if SUMMARY == "summary.json" else "_" + Path(SUMMARY).stem.replace("summary_", "")
+    suffix += "_" + "_".join(args.runs) if args.runs else ""
     out = Path(args.out or root / f"curves_by_principle{suffix}.png")
     fig.savefig(out, dpi=150, bbox_inches="tight", facecolor=SURFACE)
     print(f"Wrote {out}\n")
